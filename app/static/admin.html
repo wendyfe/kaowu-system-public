@@ -1117,7 +1117,7 @@
                             <div class="mb-3">
                                 <label class="form-label">系统导出的教职工 Excel</label>
                                 <input type="file" class="form-control" name="staff_file" accept=".xlsx,.xls" required>
-                                <div class="form-text">会排除身份证号为空的数据，按身份证号去重，并把同名不同身份证号人员放入“重名的人”工作表。</div>
+                                <div class="form-text">会排除身份证号为空和岗位状况为离职的数据，按身份证号去重，并把同名不同身份证号人员按姓名排序放入“重名的人”工作表。</div>
                             </div>
                             <button type="submit" class="btn btn-custom" data-default-label="生成清洗结果">生成清洗结果</button>
                         </form>

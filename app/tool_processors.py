@@ -1100,6 +1100,7 @@ def clean_staff_roster(file_bytes: bytes) -> BytesIO:
     working = working.fillna("")
     working.loc[:, "身份证号"] = working["身份证号"].map(lambda value: _clean_staff_text(value).upper())
     working = working[working["身份证号"] != ""].copy()
+    working = working[working["岗位状况"].map(_clean_staff_text) != "离职"].copy()
     working.loc[:, "_status_rank"] = working["岗位状况"].map(_staff_status_rank)
     working.loc[:, "_source_order"] = range(len(working))
     working = working.sort_values(["身份证号", "_status_rank", "_source_order"], kind="stable")
@@ -1109,6 +1110,7 @@ def clean_staff_roster(file_bytes: bytes) -> BytesIO:
     name_id_counts = cleaned.groupby("姓名")["身份证号"].nunique()
     duplicate_names = set(name_id_counts[name_id_counts > 1].index)
     duplicate_name_df = cleaned[cleaned["姓名"].isin(duplicate_names)].copy()
+    duplicate_name_df = duplicate_name_df.sort_values(["姓名", "_source_order"], kind="stable")
 
     cleaned_output = cleaned[STAFF_OUTPUT_COLUMNS]
     duplicate_output = duplicate_name_df[STAFF_OUTPUT_COLUMNS]
