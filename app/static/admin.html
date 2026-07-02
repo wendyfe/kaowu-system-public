@@ -813,6 +813,12 @@
                             </span>
                             <span class="tool-title">工作簿中多表合并</span>
                         </button>
+                        <button type="button" class="tool-tile" data-tool-target="toolStaffRosterPage">
+                            <span class="tool-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11h-6"/><path d="M19 8v6"/></svg>
+                            </span>
+                            <span class="tool-title">教职工信息表清洗</span>
+                        </button>
                         <button type="button" class="tool-tile" data-tool-target="toolBackupPage">
                             <span class="tool-icon" aria-hidden="true">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
@@ -1097,6 +1103,23 @@
                                 <div class="form-text">会跳过重复标题行和空行，原工作表会保留。</div>
                             </div>
                             <button type="submit" class="btn btn-custom" data-default-label="生成合并工作簿">生成合并工作簿</button>
+                        </form>
+                    </div>
+                </div>
+
+                <div id="toolStaffRosterPage" class="tool-detail d-none">
+                    <div class="tool-page-header">
+                        <h3>教职工信息表清洗</h3>
+                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具页</button>
+                    </div>
+                    <div class="tool-card">
+                        <form id="toolStaffRosterForm" data-download-name="教职工信息表清洗结果.xlsx">
+                            <div class="mb-3">
+                                <label class="form-label">系统导出的教职工 Excel</label>
+                                <input type="file" class="form-control" name="staff_file" accept=".xlsx,.xls" required>
+                                <div class="form-text">会排除身份证号为空的数据，按身份证号去重，并把同名不同身份证号人员放入“重名的人”工作表。</div>
+                            </div>
+                            <button type="submit" class="btn btn-custom" data-default-label="生成清洗结果">生成清洗结果</button>
                         </form>
                     </div>
                 </div>
@@ -3896,6 +3919,11 @@
         document.getElementById('toolMergeForm')?.addEventListener('submit', e => {
             e.preventDefault();
             submitToolForm(e.target, '/api/tools/merge-workbook');
+        });
+
+        document.getElementById('toolStaffRosterForm')?.addEventListener('submit', e => {
+            e.preventDefault();
+            submitToolForm(e.target, '/api/tools/staff-roster-clean');
         });
 
 // ========== 考场选择（发布 + 编辑） ==========

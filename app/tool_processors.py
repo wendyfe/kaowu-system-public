@@ -1037,6 +1037,100 @@ def merge_excel_sheets(file_bytes: bytes) -> BytesIO:
     return output
 
 
+STAFF_REQUIRED_COLUMNS = {
+    "教师编号",
+    "姓名",
+    "性别",
+    "出生日期",
+    "民族",
+    "部门",
+    "身份证号",
+    "职称",
+    "政治面貌",
+    "职工类别",
+    "学历",
+    "岗位状况",
+    "电话",
+}
+
+STAFF_OUTPUT_COLUMNS = [
+    "教师编号",
+    "姓名",
+    "性别",
+    "出生日期",
+    "民族",
+    "部门",
+    "身份证号",
+    "职称",
+    "政治面貌",
+    "职工类别",
+    "学历",
+    "岗位状况",
+    "电话",
+]
+
+STAFF_STATUS_PRIORITY = {
+    "在职": 0,
+    "脱产读博": 1,
+    "返聘": 2,
+    "其他": 3,
+    "退休": 4,
+    "离职": 5,
+    "死亡": 6,
+}
+
+
+def _clean_staff_text(value: Any) -> str:
+    if pd.isna(value):
+        return ""
+    return str(value).strip()
+
+
+def _staff_status_rank(value: Any) -> int:
+    status = _clean_staff_text(value)
+    return STAFF_STATUS_PRIORITY.get(status, STAFF_STATUS_PRIORITY["其他"])
+
+
+def clean_staff_roster(file_bytes: bytes) -> BytesIO:
+    df = pd.read_excel(BytesIO(file_bytes), dtype=str)
+    df.columns = [_clean_staff_text(col) for col in df.columns]
+    _require_columns(df, STAFF_REQUIRED_COLUMNS, "教职工信息表")
+
+    working = df.copy()
+    working = working.fillna("")
+    working.loc[:, "身份证号"] = working["身份证号"].map(lambda value: _clean_staff_text(value).upper())
+    working = working[working["身份证号"] != ""].copy()
+    working.loc[:, "_status_rank"] = working["岗位状况"].map(_staff_status_rank)
+    working.loc[:, "_source_order"] = range(len(working))
+    working = working.sort_values(["身份证号", "_status_rank", "_source_order"], kind="stable")
+    cleaned = working.drop_duplicates(subset=["身份证号"], keep="first").copy()
+    cleaned = cleaned.sort_values("_source_order", kind="stable")
+
+    name_id_counts = cleaned.groupby("姓名")["身份证号"].nunique()
+    duplicate_names = set(name_id_counts[name_id_counts > 1].index)
+    duplicate_name_df = cleaned[cleaned["姓名"].isin(duplicate_names)].copy()
+
+    cleaned_output = cleaned[STAFF_OUTPUT_COLUMNS]
+    duplicate_output = duplicate_name_df[STAFF_OUTPUT_COLUMNS]
+
+    output = BytesIO()
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        cleaned_output.to_excel(writer, index=False, sheet_name="教职工信息表")
+        duplicate_output.to_excel(writer, index=False, sheet_name="重名的人")
+        for sheet_name in ("教职工信息表", "重名的人"):
+            ws = writer.book[sheet_name]
+            for cell in ws[1]:
+                cell.font = Font(bold=True)
+                cell.alignment = Alignment(horizontal="center")
+            ws.freeze_panes = "A2"
+            for column in ws.columns:
+                max_length = max(len(str(cell.value)) if cell.value is not None else 0 for cell in column)
+                ws.column_dimensions[column[0].column_letter].width = min(max(max_length + 2, 12), 28)
+
+    output.seek(0)
+    return output
+
+
 def extract_grade_from_filename(filename: str) -> tuple[str, int]:
     match = re.search(r"(\d{4})届", filename)
     if match:

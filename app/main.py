@@ -38,6 +38,7 @@ try:
         assign_invigilators,
         calculate_cet_pass_rates,
         create_invigilator_plan,
+        clean_staff_roster,
         extract_grade_from_filename,
         export_invigilator_final,
         generate_seat_label_precheck_report,
@@ -54,6 +55,7 @@ except ImportError:
         assign_invigilators,
         calculate_cet_pass_rates,
         create_invigilator_plan,
+        clean_staff_roster,
         extract_grade_from_filename,
         export_invigilator_final,
         generate_seat_label_precheck_report,
@@ -3779,6 +3781,25 @@ async def tool_merge_workbook(request: Request, workbook_file: UploadFile = File
         output,
         "工作簿多表合并结果.xlsx",
         "merged_workbook.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+@app.post("/api/tools/staff-roster-clean")
+async def tool_staff_roster_clean(request: Request, staff_file: UploadFile = File(...)):
+    check_admin_login(request)
+    check_csrf(request)
+    check_tools_unlocked(request)
+    rate_limit(f"tool_staff_roster_clean_{get_client_ip(request)}", max_requests=10, window=60)
+    _ensure_filename(staff_file.filename, (".xlsx", ".xls"), "教职工信息表")
+    try:
+        output = clean_staff_roster(await staff_file.read())
+    except Exception as e:
+        raise HTTPException(400, f"教职工信息表清洗失败：{str(e)}")
+    return _download_response(
+        output,
+        "教职工信息表清洗结果.xlsx",
+        "cleaned_staff_roster.xlsx",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
 
