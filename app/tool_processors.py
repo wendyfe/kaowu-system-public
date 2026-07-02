@@ -1079,6 +1079,8 @@ STAFF_STATUS_PRIORITY = {
     "死亡": 6,
 }
 
+STAFF_EXCLUDED_STATUSES = {"离职", "死亡"}
+
 
 def _clean_staff_text(value: Any) -> str:
     if pd.isna(value):
@@ -1100,7 +1102,7 @@ def clean_staff_roster(file_bytes: bytes) -> BytesIO:
     working = working.fillna("")
     working.loc[:, "身份证号"] = working["身份证号"].map(lambda value: _clean_staff_text(value).upper())
     working = working[working["身份证号"] != ""].copy()
-    working = working[working["岗位状况"].map(_clean_staff_text) != "离职"].copy()
+    working = working[~working["岗位状况"].map(_clean_staff_text).isin(STAFF_EXCLUDED_STATUSES)].copy()
     working.loc[:, "_status_rank"] = working["岗位状况"].map(_staff_status_rank)
     working.loc[:, "_source_order"] = range(len(working))
     working = working.sort_values(["身份证号", "_status_rank", "_source_order"], kind="stable")
