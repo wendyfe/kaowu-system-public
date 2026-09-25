@@ -3030,6 +3030,169 @@ def compute_cet_pass_rate_stats(
     }
 
 
+def _cet_entry_grade(student_no: str | None) -> str:
+    value = str(student_no or "").strip()
+    if len(value) >= 4 and value[:4].isdigit():
+        year = int(value[:4])
+        if 1900 <= year <= now_beijing().year + 1:
+            return f"{year}级"
+    return "未识别年级"
+
+
+def _cet_group_stats(rows: list[dict], key_fields: tuple[str, ...]) -> list[dict]:
+    groups: dict[tuple, list[dict]] = {}
+    for row in rows:
+        key = tuple(row[field] for field in key_fields)
+        groups.setdefault(key, []).append(row)
+
+    result = []
+    for key, items in groups.items():
+        valid = [item for item in items if item["总分"] is not None]
+        passed = sum(1 for item in valid if item["总分"] >= PASS_SCORE)
+        record = {field: key[index] for index, field in enumerate(key_fields)}
+        record.update({
+            "记录人数": len(items),
+            "有效成绩人数": len(valid),
+            "通过人数": passed,
+            "未通过人数": len(valid) - passed,
+            "通过率(%)": round(passed / len(valid) * 100, 2) if valid else 0,
+        })
+        result.append(record)
+
+    return sorted(
+        result,
+        key=lambda item: tuple(
+            (str(item[field]).startswith("未识别"), str(item[field]))
+            for field in key_fields
+        ),
+    )
+
+
+def compute_single_cet_exam_stats(db: Session, batch_id: int) -> dict:
+    batch = db.query(CetExamBatch).filter(CetExamBatch.id == batch_id).first()
+    if not batch:
+        raise HTTPException(404, "成绩批次不存在")
+
+    scores = db.query(CetScore).filter(CetScore.batch_id == batch.id).order_by(
+        CetScore.college,
+        CetScore.student_no,
+        CetScore.name,
+        CetScore.id,
+    ).all()
+    detail_rows = []
+    for score in scores:
+        college = (score.college or "").strip() or "未识别学院"
+        grade = _cet_entry_grade(score.student_no)
+        total_score = score.total_score if score.total_score is not None else None
+        if total_score is None:
+            result = "无有效总分"
+        else:
+            result = "通过" if total_score >= PASS_SCORE else "未通过"
+        detail_rows.append({
+            "考试批次": batch.batch_name,
+            "考试级别": LEVEL_LABELS.get(batch.exam_level, batch.exam_level),
+            "批次类型": VARIANT_LABELS.get(batch.batch_variant, batch.batch_variant),
+            "考生学院": college,
+            "学校名称": score.school_name or "",
+            "入学年级": grade,
+            "学号": score.student_no or "",
+            "姓名": score.name or "",
+            "身份证号": score.id_card,
+            "准考证号": score.ticket_no,
+            "听力": score.listening_score,
+            "阅读": score.reading_score,
+            "写作和翻译": score.writing_score,
+            "总分": total_score,
+            "原始考试级别": score.raw_level or "",
+            "是否通过": result,
+            "入库时间": score.upload_time,
+        })
+
+    valid_rows = [row for row in detail_rows if row["总分"] is not None]
+    pass_count = sum(1 for row in valid_rows if row["总分"] >= PASS_SCORE)
+    return {
+        "batch": {
+            "id": batch.id,
+            "batch_name": batch.batch_name,
+            "exam_year": batch.exam_year,
+            "exam_term": TERM_LABELS.get(batch.exam_term, batch.exam_term),
+            "exam_level": LEVEL_LABELS.get(batch.exam_level, batch.exam_level),
+            "batch_variant": VARIANT_LABELS.get(batch.batch_variant, batch.batch_variant),
+            "source_filenames": batch.source_filenames or "",
+        },
+        "overall": {
+            "记录人数": len(detail_rows),
+            "有效成绩人数": len(valid_rows),
+            "通过人数": pass_count,
+            "未通过人数": len(valid_rows) - pass_count,
+            "通过率(%)": round(pass_count / len(valid_rows) * 100, 2) if valid_rows else 0,
+        },
+        "college_stats": _cet_group_stats(detail_rows, ("考生学院",)),
+        "grade_stats": _cet_group_stats(detail_rows, ("入学年级",)),
+        "college_grade_stats": _cet_group_stats(detail_rows, ("考生学院", "入学年级")),
+        "details": detail_rows,
+    }
+
+
+def _single_cet_stats_to_workbook(stats: dict, details_only: bool = False) -> BytesIO:
+    detail_columns = [
+        "准考证号",
+        "身份证号",
+        "学号",
+        "姓名",
+        "考生学院",
+        "学校名称",
+        "听力成绩",
+        "阅读成绩",
+        "写作和翻译成绩",
+        "总成绩",
+        "原始考试级别",
+    ]
+    export_details = [{
+        "准考证号": row["准考证号"],
+        "身份证号": row["身份证号"],
+        "学号": row["学号"],
+        "姓名": row["姓名"],
+        "考生学院": row["考生学院"],
+        "学校名称": row["学校名称"],
+        "听力成绩": row["听力"],
+        "阅读成绩": row["阅读"],
+        "写作和翻译成绩": row["写作和翻译"],
+        "总成绩": row["总分"],
+        "原始考试级别": row["原始考试级别"],
+    } for row in stats["details"]]
+
+    output = BytesIO()
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        if not details_only:
+            overall = {"考试批次": stats["batch"]["batch_name"], **stats["overall"]}
+            pd.DataFrame([overall]).to_excel(writer, sheet_name="总体汇总", index=False)
+            pd.DataFrame(stats["college_stats"]).to_excel(writer, sheet_name="学院通过率", index=False)
+            pd.DataFrame(stats["grade_stats"]).to_excel(writer, sheet_name="年级通过率", index=False)
+            pd.DataFrame(stats["college_grade_stats"]).to_excel(writer, sheet_name="学院年级明细", index=False)
+        pd.DataFrame(export_details, columns=detail_columns).to_excel(writer, sheet_name="成绩明细", index=False)
+        if not details_only:
+            conditions = [
+                {"项目": "考试批次", "值": stats["batch"]["batch_name"]},
+                {"项目": "考试级别", "值": stats["batch"]["exam_level"]},
+                {"项目": "批次类型", "值": stats["batch"]["batch_variant"]},
+                {"项目": "通过分数线", "值": PASS_SCORE},
+                {"项目": "年级识别规则", "值": "学号前四位作为入学年份"},
+                {"项目": "通过率分母", "值": "总分不为空的有效成绩人数"},
+            ]
+            pd.DataFrame(conditions).to_excel(writer, sheet_name="统计条件说明", index=False)
+        for ws in writer.book.worksheets:
+            ws.freeze_panes = "A2"
+            for cell in ws[1]:
+                cell.font = Font(bold=True)
+                cell.alignment = Alignment(horizontal="center")
+            for column in ws.columns:
+                max_length = max(len(str(cell.value)) if cell.value is not None else 0 for cell in column)
+                ws.column_dimensions[column[0].column_letter].width = min(max(max_length + 2, 12), 28)
+    output.seek(0)
+    return output
+
+
 def _stats_to_workbook(stats: dict) -> BytesIO:
     output = BytesIO()
     summary_rows = []
@@ -3236,6 +3399,58 @@ async def cet_pass_rate_export(
         output,
         f"{grade_name}_四六级累计通过率统计.xlsx",
         "cet_pass_rate.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+@app.post("/api/tools/cet-single-exam/analyze")
+async def cet_single_exam_analyze(
+    request: Request,
+    batch_id: int = Form(...),
+    db: Session = Depends(get_db),
+):
+    check_admin_login(request)
+    check_csrf(request)
+    check_tools_unlocked(request)
+    stats = compute_single_cet_exam_stats(db, batch_id)
+    stats.pop("details", None)
+    return stats
+
+
+@app.post("/api/tools/cet-single-exam/export")
+async def cet_single_exam_export(
+    request: Request,
+    batch_id: int = Form(...),
+    db: Session = Depends(get_db),
+):
+    check_admin_login(request)
+    check_csrf(request)
+    check_tools_unlocked(request)
+    stats = compute_single_cet_exam_stats(db, batch_id)
+    output = _single_cet_stats_to_workbook(stats)
+    return _download_response(
+        output,
+        f"{stats['batch']['batch_name']}_单次考试通过率统计.xlsx",
+        "cet_single_exam_stats.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+@app.post("/api/tools/cet-scores/{batch_id}/export")
+async def cet_score_batch_export(
+    batch_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    check_admin_login(request)
+    check_csrf(request)
+    check_tools_unlocked(request)
+    stats = compute_single_cet_exam_stats(db, batch_id)
+    output = _single_cet_stats_to_workbook(stats, details_only=True)
+    return _download_response(
+        output,
+        f"{stats['batch']['batch_name']}_成绩库.xlsx",
+        "cet_score_batch.xlsx",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
 

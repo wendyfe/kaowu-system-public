@@ -789,6 +789,12 @@
                             </span>
                             <span class="tool-title">四六级通过率统计</span>
                         </button>
+                        <button type="button" class="tool-tile" data-tool-target="toolCetSingleExamPage">
+                            <span class="tool-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V9"/><path d="M10 19V5"/><path d="M16 19v-7"/><path d="M22 19H2"/></svg>
+                            </span>
+                            <span class="tool-title">单次考试通过率统计</span>
+                        </button>
                         <button type="button" class="tool-tile" data-tool-target="toolCetScoresPage">
                             <span class="tool-icon" aria-hidden="true">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>
@@ -1087,6 +1093,33 @@
                             </div>
                         </form>
                         <div id="passRateResult" class="mt-3"></div>
+                    </div>
+                </div>
+
+                <div id="toolCetSingleExamPage" class="tool-detail d-none">
+                    <div class="tool-page-header">
+                        <h3>单次考试通过率统计</h3>
+                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具页</button>
+                    </div>
+                    <div class="tool-card">
+                        <form id="cetSingleExamForm">
+                            <div class="row g-3 align-items-end">
+                                <div class="col-md-8">
+                                    <label class="form-label">考试批次</label>
+                                    <select class="form-select" id="singleExamBatch" name="batch_id" required>
+                                        <option value="">请选择考试批次</option>
+                                    </select>
+                                    <div class="form-text">年级取学号前四位；通过率按该批次总分不为空的有效成绩人数计算。</div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="d-flex gap-2">
+                                        <button type="submit" class="btn btn-custom" data-default-label="生成分析">生成分析</button>
+                                        <button type="button" class="btn btn-outline-primary" id="singleExamExportBtn">导出 Excel</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </form>
+                        <div id="singleExamResult" class="mt-3"></div>
                     </div>
                 </div>
 
@@ -2755,7 +2788,7 @@
             document.querySelectorAll('.tool-detail').forEach(page => {
                 page.classList.toggle('d-none', page.id !== pageId);
             });
-            if (['toolCetScoresPage', 'toolGraduatesPage', 'toolStudentScorePage'].includes(pageId)) {
+            if (['toolCetScoresPage', 'toolGraduatesPage', 'toolStudentScorePage', 'toolCetSingleExamPage'].includes(pageId)) {
                 loadCetDataOverview();
             }
             if (pageId === 'toolCetPage') {
@@ -2839,6 +2872,7 @@
                 const data = await res.json();
                 renderScoreBatchList(data.score_batches || []);
                 renderGraduateBatchList(data.graduate_batches || []);
+                populateSingleExamBatches(data.score_batches || []);
             } catch (err) {
                 console.error('加载四六级数据概览失败', err);
             }
@@ -2852,7 +2886,7 @@
                 return;
             }
             el.innerHTML = `<table class="table table-sm table-hover align-middle">
-                <thead><tr><th>批次</th><th>级别</th><th>类型</th><th>记录数</th><th>通过人数</th><th>通过比例</th><th>来源文件</th><th>上传时间</th></tr></thead>
+                <thead><tr><th>批次</th><th>级别</th><th>类型</th><th>记录数</th><th>通过人数</th><th>通过比例</th><th>来源文件</th><th>上传时间</th><th>操作</th></tr></thead>
                 <tbody>${list.map(item => `<tr>
                     <td>${escapeHtml(item.batch_name)}</td>
                     <td>${escapeHtml(item.exam_level_label)}</td>
@@ -2862,9 +2896,62 @@
                     <td>${item.pass_rate ?? 0}%</td>
                     <td class="text-muted small">${escapeHtml(item.source_filenames || '')}</td>
                     <td class="text-muted small">${escapeHtml(item.upload_time || '')}</td>
+                    <td><button type="button" class="btn btn-outline-primary btn-sm cet-batch-export" data-batch-id="${item.id}">导出成绩</button></td>
                 </tr>`).join('')}</tbody>
             </table>`;
         }
+
+        function populateSingleExamBatches(list) {
+            const select = document.getElementById('singleExamBatch');
+            if (!select) return;
+            const oldValue = select.value;
+            select.innerHTML = '<option value="">请选择考试批次</option>';
+            list.forEach(item => {
+                const option = document.createElement('option');
+                option.value = item.id;
+                option.textContent = `${item.batch_name} · ${item.batch_variant_label}（${item.record_count}人）`;
+                if (String(item.id) === oldValue) option.selected = true;
+                select.appendChild(option);
+            });
+        }
+
+        async function downloadCetBatch(batchId, button) {
+            const defaultLabel = button.textContent;
+            button.disabled = true;
+            button.textContent = '导出中...';
+            try {
+                const res = await fetch(`/api/tools/cet-scores/${encodeURIComponent(batchId)}/export`, {
+                    method: 'POST',
+                    headers: { 'X-CSRF-Token': getCsrf() }
+                });
+                if (!res.ok) {
+                    handleToolAuthError(res);
+                    const err = await res.json();
+                    showToast(err.detail || '导出失败', 'danger');
+                    return;
+                }
+                const blob = await res.blob();
+                const filename = getFilenameFromDisposition(res.headers.get('Content-Disposition'), 'cet_score_batch.xlsx');
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = filename;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                URL.revokeObjectURL(url);
+            } catch (err) {
+                showToast('导出失败，请重试', 'danger');
+            } finally {
+                button.disabled = false;
+                button.textContent = defaultLabel;
+            }
+        }
+
+        document.getElementById('cetScoreBatchList')?.addEventListener('click', event => {
+            const button = event.target.closest('.cet-batch-export');
+            if (button) downloadCetBatch(button.dataset.batchId, button);
+        });
 
         function renderGraduateBatchList(list) {
             const el = document.getElementById('graduateBatchList');
@@ -3071,6 +3158,102 @@
                 document.body.appendChild(a);
                 a.click();
                 a.remove();
+                URL.revokeObjectURL(url);
+            } catch (err) {
+                showToast('导出失败，请重试', 'danger');
+            }
+        });
+
+        function makeSingleExamFormData() {
+            const batchId = document.getElementById('singleExamBatch').value;
+            if (!batchId) {
+                showToast('请选择考试批次', 'warning');
+                return null;
+            }
+            const data = new FormData();
+            data.append('batch_id', batchId);
+            return data;
+        }
+
+        function singleExamStatsTable(title, rows, dimensions) {
+            const headers = [...dimensions, '记录人数', '有效成绩人数', '通过人数', '未通过人数', '通过率(%)'];
+            const body = rows.length
+                ? rows.map(row => `<tr>${headers.map(key => `<td>${escapeHtml(row[key] ?? '')}${key === '通过率(%)' ? '%' : ''}</td>`).join('')}</tr>`).join('')
+                : `<tr><td colspan="${headers.length}" class="text-muted">暂无数据</td></tr>`;
+            return `<h4 class="mt-4">${escapeHtml(title)}</h4>
+                <div class="table-responsive"><table class="table table-sm table-hover align-middle">
+                    <thead><tr>${headers.map(key => `<th>${escapeHtml(key)}</th>`).join('')}</tr></thead>
+                    <tbody>${body}</tbody>
+                </table></div>`;
+        }
+
+        function renderSingleExamResult(stats) {
+            const result = document.getElementById('singleExamResult');
+            const overall = stats.overall || {};
+            result.innerHTML = `
+                <div class="d-flex flex-wrap gap-3 align-items-center mb-2">
+                    <h4 class="mb-0">${escapeHtml(stats.batch?.batch_name || '')}</h4>
+                    <span class="text-muted small">${escapeHtml(stats.batch?.exam_level || '')} · ${escapeHtml(stats.batch?.batch_variant || '')}</span>
+                </div>
+                ${singleExamStatsTable('总体汇总', [overall], [])}
+                ${singleExamStatsTable('学院通过率', stats.college_stats || [], ['考生学院'])}
+                ${singleExamStatsTable('年级通过率', stats.grade_stats || [], ['入学年级'])}
+                ${singleExamStatsTable('学院与年级交叉统计', stats.college_grade_stats || [], ['考生学院', '入学年级'])}`;
+        }
+
+        document.getElementById('cetSingleExamForm')?.addEventListener('submit', async event => {
+            event.preventDefault();
+            const data = makeSingleExamFormData();
+            if (!data) return;
+            const button = event.target.querySelector('button[type="submit"]');
+            const defaultLabel = button.dataset.defaultLabel || button.textContent;
+            button.disabled = true;
+            button.textContent = '分析中...';
+            try {
+                const res = await fetch('/api/tools/cet-single-exam/analyze', {
+                    method: 'POST',
+                    body: data,
+                    headers: { 'X-CSRF-Token': getCsrf() }
+                });
+                const body = await res.json();
+                if (!res.ok) {
+                    handleToolAuthError(res);
+                    showToast(body.detail || '分析失败', 'danger');
+                    return;
+                }
+                renderSingleExamResult(body);
+            } catch (err) {
+                showToast('分析失败，请重试', 'danger');
+            } finally {
+                button.disabled = false;
+                button.textContent = defaultLabel;
+            }
+        });
+
+        document.getElementById('singleExamExportBtn')?.addEventListener('click', async () => {
+            const data = makeSingleExamFormData();
+            if (!data) return;
+            try {
+                const res = await fetch('/api/tools/cet-single-exam/export', {
+                    method: 'POST',
+                    body: data,
+                    headers: { 'X-CSRF-Token': getCsrf() }
+                });
+                if (!res.ok) {
+                    handleToolAuthError(res);
+                    const err = await res.json();
+                    showToast(err.detail || '导出失败', 'danger');
+                    return;
+                }
+                const blob = await res.blob();
+                const filename = getFilenameFromDisposition(res.headers.get('Content-Disposition'), 'cet_single_exam_stats.xlsx');
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = filename;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
                 URL.revokeObjectURL(url);
             } catch (err) {
                 showToast('导出失败，请重试', 'danger');
