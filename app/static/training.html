@@ -52,6 +52,7 @@
                     <a href="/student" class="btn btn-outline-secondary btn-sm">返回学生入口</a>
                 </div>
 
+                <form id="prequiz" class="mb-3" hidden></form>
                 <div class="alert alert-warning py-2 mb-3" id="videoMissing" style="display:none;">
                     培训视频尚未配置，请联系管理员。
                 </div>
@@ -143,7 +144,7 @@
             maxWatched = Math.max(maxWatched, data.max_watched_seconds || 0);
             lastSafeTime = maxWatched;
             const duration = data.duration_seconds || document.getElementById('trainingVideo').duration || 0;
-            const pct = duration ? Math.min(100, Math.round(maxWatched / duration * 1000) / 10) : (data.progress_pct || 0);
+            const pct = data.quiz_result === 'passed' ? 100 : duration ? Math.min(100, Math.round(maxWatched / duration * 1000) / 10) : (data.progress_pct || 0);
             const bar = document.getElementById('progressBar');
             bar.style.width = pct + '%';
             bar.textContent = pct + '%';
@@ -210,6 +211,7 @@
             const body = new URLSearchParams();
             body.set('selected_option_index', String(selectedOptionIndex));
             try {
+                if (statusData?.new_workflow) await reportProgress(false);
                 const res = await fetch(`/api/training/questions/${activeQuestion.id}/answer`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
@@ -283,6 +285,51 @@
             startLearning(data);
         }
 
+        function renderPrequiz(data) {
+            const form = document.getElementById('prequiz');
+            form.hidden = !data.quiz_available;
+            form.replaceChildren();
+            if (!data.quiz_available) return;
+            const intro = document.createElement('p');
+            intro.textContent = '你报名时选择了有经验。预答题只有一次机会，全对免看视频，答错任一题需从头看视频并完成视频题。';
+            form.append(intro);
+            for (const question of data.questions) {
+                const label = document.createElement('label');
+                label.className = 'form-label d-block mb-3';
+                label.textContent = question.prompt;
+                const select = document.createElement('select');
+                select.className = 'form-select';
+                select.name = question.id;
+                select.required = true;
+                select.add(new Option('请选择', ''));
+                question.options.forEach((option, index) => select.add(new Option(option, index)));
+                label.append(select);
+                form.append(label);
+            }
+            const button = document.createElement('button');
+            button.className = 'btn btn-custom';
+            button.textContent = '提交免看答题';
+            form.append(button);
+            form.onsubmit = async event => {
+                event.preventDefault();
+                button.disabled = true;
+                try {
+                    const answers = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, Number(value)]));
+                    const res = await fetch('/api/training/prequiz', {
+                        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(answers)
+                    });
+                    const result = await res.json();
+                    if (!res.ok) throw new Error(result.detail || '提交失败');
+                    startLearning(result);
+                    if (result.quiz_result === 'failed') showToast('预答题未全对，请观看视频并完成视频题', 'warning');
+                } catch (err) {
+                    showToast(err.message, 'danger');
+                } finally {
+                    button.disabled = false;
+                }
+            };
+        }
+
         function startLearning(data) {
             document.getElementById('authCard').style.display = 'none';
             document.getElementById('learningCard').style.display = '';
@@ -290,7 +337,11 @@
             document.getElementById('trainingMeta').textContent = `${data.name}（${data.student_id}）`;
             document.getElementById('videoMissing').style.display = data.video_available ? 'none' : '';
             const video = document.getElementById('trainingVideo');
-            if (data.video_available && !video.src) video.src = data.video_url || '/api/training/video';
+            renderPrequiz(data);
+            const hideVideo = data.quiz_available || data.quiz_result === 'passed';
+            video.hidden = hideVideo;
+            if (hideVideo) document.getElementById('videoMissing').style.display = 'none';
+            if (!hideVideo && data.video_available && !video.src) video.src = data.video_url || '/api/training/video';
             setProgress(data);
             if (data.current_seconds && data.current_seconds <= maxWatched) {
                 video.currentTime = data.current_seconds;
@@ -302,7 +353,7 @@
 
         async function reportProgress(useBeacon) {
             const video = document.getElementById('trainingVideo');
-            if (!statusData) return;
+            if (!statusData || statusData.quiz_available || statusData.quiz_result === 'passed') return;
             const duration = Math.floor(video.duration || statusData.duration_seconds || 0);
             const body = new URLSearchParams();
             body.set('current_seconds', String(Math.floor(video.currentTime || 0)));
@@ -319,7 +370,7 @@
                     body
                 });
                 const data = await res.json();
-                if (res.ok) setProgress(data);
+                if (res.ok) setProgress({ ...statusData, ...data });
             } catch (err) {
                 console.error(err);
             }

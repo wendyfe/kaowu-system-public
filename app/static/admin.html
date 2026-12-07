@@ -409,6 +409,7 @@
                     <div id="viewRegEmpty" class="text-center py-4 text-muted" style="display:none;">暂无报名记录</div>
                 </div>
                 <div class="modal-footer">
+                    <a id="paymentExportBtn" class="btn btn-sm btn-outline-success" hidden>导出结算信息</a>
                     <a id="viewRegExportBtn" href="#" class="btn btn-sm btn-outline-primary">导出Excel</a>
                     <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">关闭</button>
                 </div>
@@ -2061,6 +2062,9 @@
             emptyEl.style.display = "none";
             titleEl.textContent = examName + " — 加载中...";
             exportBtn.href = `/api/export/${recruitId}`;
+            const paymentExport = document.getElementById('paymentExportBtn');
+            paymentExport.hidden = true;
+            paymentExport.href = `/api/admin/payment/${recruitId}`;
 
             const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById("viewRegistrationsModal"));
             modal.show();
@@ -2075,6 +2079,10 @@
                 const list = await res.json();
 
                 titleEl.textContent = `${examName} 报名名单（${list.length}人）`;
+                if (list.some(row => row.payment_required)) {
+                    paymentExport.hidden = false;
+                    titleEl.textContent += ` · 收款待补填 ${list.filter(row => !row.payment_completed).length} 人`;
+                }
 
                 if (list.length === 0) {
                     emptyEl.style.display = "block";

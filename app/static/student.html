@@ -120,6 +120,28 @@
         <div id="recoveryList"></div>
     </div>
 
+    <dialog id="paymentDialog" class="border-0 rounded shadow p-4" style="width:min(92vw, 460px)">
+        <h4>补填收款信息</h4>
+        <p class="text-muted small">用于发放考务工作费。报名名额已保留，可稍后再填。</p>
+        <label class="form-label w-100">报名时填写的 QQ 号
+            <input id="paymentQQ" class="form-control" inputmode="numeric" autocomplete="off">
+        </label>
+        <button type="button" id="paymentLookup" class="btn btn-outline-primary mb-2">查询已保存信息</button>
+        <p id="paymentSummary" aria-live="polite"></p>
+        <button type="button" id="paymentReuse" class="btn btn-primary mb-3" hidden>确认继续使用</button>
+        <form id="paymentForm">
+            <label class="form-label w-100">开户网点
+                <input name="bank_name" class="form-control" maxlength="100" required placeholder="如：中国工商银行北京市某某支行">
+            </label>
+            <div class="form-text mb-2">请从银行 App 复制银行卡对应的开户网点全称。</div>
+            <label class="form-label w-100">银行卡号
+                <input name="bank_account" class="form-control" inputmode="numeric" autocomplete="off" required>
+            </label>
+            <button class="btn btn-custom">保存新卡</button>
+            <button type="button" id="paymentClose" class="btn btn-outline-secondary">关闭</button>
+        </form>
+    </dialog>
+
     <!-- 取消报名弹窗 -->
     <div class="modal fade" id="cancelModal" tabindex="-1">
         <div class="modal-dialog modal-dialog-centered">
@@ -150,7 +172,7 @@
                     <h4 class="mb-2">报名成功！</h4>
                     <p class="text-muted mb-3" id="qqGroupExamName" style="font-size:15px;"></p>
 
-                    <div style="background:#e8f5e9;border-radius:12px;padding:20px;margin-bottom:16px;">
+                    <div id="qqGroupPanel" style="background:#e8f5e9;border-radius:12px;padding:20px;margin-bottom:16px;">
                         <div style="font-size:14px;color:#2e7d32;margin-bottom:12px;">📢 请加入考务工作QQ群</div>
                         <a id="qqGroupJumpLink" href="#" target="_blank" class="btn btn-success btn-lg mb-2">一键加入QQ群</a>
                         <div style="font-size:13px;color:#555;word-break:break-all;">
@@ -158,7 +180,8 @@
                         </div>
                     </div>
                     <button type="button" id="qqGroupDismissBtn" class="btn btn-custom px-5">知道了</button>
-                    <a id="trainingAfterRegLink" href="/training" class="btn btn-outline-primary px-5 ms-2">去学习培训视频</a>
+                    <button type="button" id="paymentAfterReg" class="btn btn-outline-primary" hidden>补填收款信息</button>
+                    <a id="trainingAfterRegLink" href="/training" class="btn btn-outline-primary px-5 ms-2">进入培训</a>
                 </div>
             </div>
         </div>
@@ -222,7 +245,8 @@
             const selectedOpt = examSelect.options[examSelect.selectedIndex];
             const examName = selectedOpt ? selectedOpt.textContent.split('（')[0] : '';
             document.getElementById('qqGroupExamName').textContent = `「${examName}」`;
-            document.getElementById('qqGroupJumpLink').href = qqGroup;
+            document.getElementById('qqGroupPanel').hidden = !qqGroup;
+            document.getElementById('qqGroupJumpLink').href = qqGroup || '#';
             document.getElementById('qqGroupLinkText').textContent = qqGroup;
             document.getElementById('trainingAfterRegLink').style.display = trainingRequired ? '' : 'none';
 
@@ -349,6 +373,69 @@
             });
         }
 
+        function openPayment(regId, studentId, phone, qq = '') {
+            const dialog = document.getElementById('paymentDialog');
+            const form = document.getElementById('paymentForm');
+            const qqInput = document.getElementById('paymentQQ');
+            const summary = document.getElementById('paymentSummary');
+            const lookup = document.getElementById('paymentLookup');
+            const reuse = document.getElementById('paymentReuse');
+            const save = form.querySelector('button');
+            form.reset();
+            qqInput.value = qq;
+            summary.textContent = '';
+            reuse.hidden = true;
+            save.disabled = false;
+
+            async function requestPayment(action, extra = {}) {
+                lookup.disabled = reuse.disabled = save.disabled = true;
+                try {
+                    const res = await fetch(`/api/payment/${regId}`, {
+                        method: 'POST', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({action, student_id: studentId, phone, qq: qqInput.value.trim(), ...extra})
+                    });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.detail || '操作失败');
+                    return data;
+                } catch (err) {
+                    summary.textContent = err.message;
+                    return null;
+                } finally {
+                    lookup.disabled = reuse.disabled = save.disabled = false;
+                }
+            }
+
+            function finish() {
+                form.reset();
+                dialog.close();
+                showToast('收款信息已确认', 'success');
+            }
+
+            lookup.onclick = async () => {
+                reuse.hidden = true;
+                const data = await requestPayment('lookup');
+                if (!data) return;
+                summary.textContent = data.saved ? `${data.bank_name} · ${data.masked}` : '暂无可复用的收款信息，请填写。';
+                reuse.hidden = !data.saved;
+                reuse.onclick = async () => {
+                    if ((await requestPayment('reuse', {source_id: data.source_id}))?.saved) finish();
+                };
+            };
+            qqInput.oninput = () => { reuse.hidden = true; summary.textContent = ''; };
+            form.onsubmit = async event => {
+                event.preventDefault();
+                const fields = Object.fromEntries(new FormData(form));
+                let data = await requestPayment('save', fields);
+                if (data?.confirm_branch && confirm('开户行只填写到分行。请核对银行 App 显示的开户网点；确认全称无误后继续。')) {
+                    data = await requestPayment('save', {...fields, confirm_branch: true});
+                }
+                if (data?.saved) finish();
+            };
+            document.getElementById('paymentClose').onclick = () => dialog.close();
+            dialog.showModal();
+            if (qq) lookup.click();
+        }
+
         // 报名提交逻辑
         document.getElementById("regForm").addEventListener("submit", async (e) => {
             e.preventDefault();
@@ -382,14 +469,23 @@
                         enterTraining(data.reg_id, regStudentId, regPhone);
                     };
 
-                    if (data.qq_group) {
+                    if (data.qq_group || data.payment_required) {
                         showQQGroupModal(data.qq_group, trainingRequired);
-                    } else if (trainingRequired) {
+                    } else if (trainingRequired && !data.payment_required) {
                         setTimeout(() => {
                             if (confirm('报名成功，是否现在学习培训视频？')) {
                                 enterTraining(data.reg_id, regStudentId, regPhone);
                             }
                         }, 300);
+                    }
+
+                    if (data.payment_required) {
+                        const link = document.getElementById('paymentAfterReg');
+                        link.hidden = false;
+                        link.onclick = () => openPayment(data.reg_id, regStudentId, regPhone, qq);
+
+                    } else {
+                        document.getElementById('paymentAfterReg').hidden = true;
                     }
 
                     // 报名成功后清空保存的状态
@@ -487,7 +583,7 @@
                             r3c1.textContent = "QQ号";
                             const r3c2 = document.createElement("div");
                             r3c2.className = "col-9";
-                            r3c2.textContent = item.qq;
+                            r3c2.textContent = item.qq || '已登记';
                             row3.appendChild(r3c1);
                             row3.appendChild(r3c2);
                             li.appendChild(row3);
@@ -543,6 +639,15 @@
                                 badge.className = "badge bg-secondary";
                                 badge.textContent = "已截止，无法取消";
                                 li.appendChild(badge);
+                            }
+
+                            if (item.payment_required) {
+                                const payment = document.createElement('button');
+                                payment.type = 'button';
+                                payment.className = 'btn btn-outline-primary btn-sm mt-2';
+                                payment.textContent = item.payment_completed ? '查看已确认的收款信息' : '补填收款信息';
+                                payment.onclick = () => openPayment(item.reg_id, formData.get('student_id'), formData.get('phone'));
+                                li.appendChild(payment);
                             }
 
                             if (item.training_required !== false) {
@@ -614,7 +719,7 @@
             const formData = new FormData();
             formData.append("reg_id", regId);
             formData.append("recruit_id", recruitId);
-            formData.append("email", email);
+            if (qq) formData.append("email", email);
 
             try {
                 const res = await fetch("/api/send-verify-code", {

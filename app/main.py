@@ -173,6 +173,7 @@ class Recruitment(Base):
     qq_group = Column(String(300), nullable=True)  # QQ加群链接（qm.qq.com 或 tencent:// 协议）
     general_supervisor_id = Column(Integer, nullable=True)  # 总负责人，关联 registration.id
     has_floor_supervisors = Column(Boolean, default=False)  # 是否需要楼栋负责人（大考/小考自适应）
+    new_workflow = Column(Boolean, nullable=False, default=False)
     training_required = Column(Boolean, default=True)  # 本次招募是否要求完成培训视频
     end_time = Column(DateTime, nullable=True)   # 北京时间
 
@@ -235,6 +236,9 @@ class Registration(Base):
     student_id = Column(String(20), nullable=False)
     name = Column(String(50), nullable=False)
     phone = Column(String(20), nullable=False)
+    bank_name = Column(String(100))
+    bank_account = Column(Text)
+    quiz_result = Column(String(10))
     qq = Column(String(20), nullable=False)  # 新增QQ字段
     ip_address = Column(String(50), nullable=False)
     create_time = Column(DateTime, default=now_beijing)
@@ -455,6 +459,16 @@ try:
         conn.commit()
 except Exception:
     pass  # 字段已存在
+
+with engine.begin() as conn:
+    for table, columns in {
+        "recruitment": {"new_workflow": "BOOLEAN NOT NULL DEFAULT 0"},
+        "registration": {"bank_name": "VARCHAR(100)", "bank_account": "TEXT", "quiz_result": "VARCHAR(10)"},
+    }.items():
+        existing = {row[1] for row in conn.execute(text(f"PRAGMA table_info({table})"))}
+        for column, definition in columns.items():
+            if column not in existing:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
 
 # 数据库约束/索引：为 SQLite 既有库补上关键唯一约束和查询索引
 try:
@@ -1021,7 +1035,7 @@ def get_training_cookie_registration(request: Request, db: Session) -> Registrat
     return reg
 
 
-def get_or_create_training_progress(registration_id: int, db: Session) -> TrainingProgress:
+def get_or_create_training_progress(registration_id: int, db: Session, *, defer_start: bool = False) -> TrainingProgress:
     progress = db.query(TrainingProgress).filter(
         TrainingProgress.registration_id == registration_id
     ).first()
@@ -1032,8 +1046,8 @@ def get_or_create_training_progress(registration_id: int, db: Session) -> Traini
             max_watched_seconds=0,
             duration_seconds=TRAINING_VIDEO_DURATION_SECONDS,
             is_completed=False,
-            started_at=now_beijing(),
-            last_active_at=now_beijing(),
+            started_at=None if defer_start else now_beijing(),
+            last_active_at=None if defer_start else now_beijing(),
         )
         db.add(progress)
         db.commit()
@@ -1143,21 +1157,29 @@ def ensure_training_required(reg: Registration, db: Session) -> Recruitment | No
 
 def make_training_response(reg: Registration, db: Session):
     recruit = ensure_training_required(reg, db)
-    progress = get_or_create_training_progress(reg.id, db)
+    progress = get_or_create_training_progress(reg.id, db, defer_start=bool(recruit and recruit.new_workflow))
     questions = get_active_training_questions(db)
     answered_ids = get_correct_training_question_ids(reg.id, db)
     data = serialize_training_progress(progress)
+    quiz_available = bool(recruit and recruit.new_workflow and reg.has_experience and questions
+                          and not reg.quiz_result and not progress.started_at and not progress.is_completed)
     if questions and not all(q.id in answered_ids for q in questions):
         data["is_completed"] = False
         data["training_status"] = "学习中" if data["max_watched_seconds"] > 0 else "未开始"
+    if reg.quiz_result == "passed":
+        data.update(is_completed=True, training_status="答题通过，免看视频", progress_pct=100,
+                    completed_at=progress.completed_at.strftime("%Y-%m-%d %H:%M:%S") if progress.completed_at else "")
     data.update({
+        "quiz_available": quiz_available,
+        "new_workflow": bool(recruit and recruit.new_workflow),
+        "quiz_result": reg.quiz_result,
         "registration_id": reg.id,
         "student_id": reg.student_id,
         "name": reg.name,
         "recruit_id": reg.recruitment_id,
         "recruit_name": recruit.exam_name if recruit else "",
         "video_url": TRAINING_PUBLIC_VIDEO_URL or "/api/training/video",
-        "video_available": Path(TRAINING_VIDEO_PATH).exists(),
+        "video_available": Path(TRAINING_VIDEO_PATH).exists() or bool(recruit and recruit.new_workflow and TRAINING_PUBLIC_VIDEO_URL),
         "questions": [
             {**serialize_training_question(q), "answered": q.id in answered_ids}
             for q in questions
@@ -1286,6 +1308,33 @@ async def training_status(request: Request, db: Session = Depends(get_db)):
     return make_training_response(reg, db)
 
 
+@app.post("/api/training/prequiz")
+async def training_prequiz(request: Request, answers: dict[int, int], db: Session = Depends(get_db)):
+    reg = get_training_cookie_registration(request, db)
+    recruit = ensure_training_required(reg, db)
+    rate_limit(f"training_prequiz_{reg.id}", max_requests=10, window=60)
+    progress = get_or_create_training_progress(reg.id, db, defer_start=bool(recruit and recruit.new_workflow))
+    questions = get_active_training_questions(db)
+    if not (recruit and recruit.new_workflow and reg.has_experience and questions
+            and not reg.quiz_result and not progress.started_at and not progress.is_completed):
+        raise HTTPException(409, "本次报名已不能参加免看答题")
+    if set(answers) != {q.id for q in questions} or any(
+        not 0 <= answers[q.id] < len(parse_training_options(q.options_json)) for q in questions
+    ):
+        raise HTTPException(400, "请答完全部题目，题库变动时请刷新页面")
+    passed = all(answers[q.id] == q.correct_option_index for q in questions)
+    updated = db.query(Registration).filter(Registration.id == reg.id, Registration.quiz_result.is_(None)).update(
+        {"quiz_result": "passed" if passed else "failed"}, synchronize_session=False
+    )
+    if not updated:
+        raise HTTPException(409, "免看答题已提交，请刷新页面")
+    if passed:
+        progress.is_completed = True
+        progress.completed_at = now_beijing()
+    db.commit()
+    return make_training_response(reg, db)
+
+
 @app.post("/api/training/progress")
 async def training_progress(
     request: Request,
@@ -1296,11 +1345,17 @@ async def training_progress(
 ):
     reg = get_training_cookie_registration(request, db)
     rate_limit(f"training_progress_{reg.id}", max_requests=20, window=60)
-    ensure_training_required(reg, db)
+    recruit = ensure_training_required(reg, db)
 
-    progress = get_or_create_training_progress(reg.id, db)
+    progress = get_or_create_training_progress(reg.id, db, defer_start=bool(recruit and recruit.new_workflow))
+    if reg.quiz_result == "passed":
+        return make_training_response(reg, db)
+    if recruit and recruit.new_workflow and reg.has_experience and not reg.quiz_result and not progress.started_at and get_active_training_questions(db):
+        raise HTTPException(409, "请先完成免看答题")
     now = now_beijing()
     duration = max(duration_seconds or 0, progress.duration_seconds or 0, TRAINING_VIDEO_DURATION_SECONDS)
+    if recruit and recruit.new_workflow and TRAINING_VIDEO_DURATION_SECONDS:
+        duration = TRAINING_VIDEO_DURATION_SECONDS
     if duration:
         progress.duration_seconds = duration
 
@@ -1314,7 +1369,7 @@ async def training_progress(
         watched_seconds = min(watched_seconds, blocking_question.trigger_seconds)
         current_seconds = min(current_seconds, blocking_question.trigger_seconds)
 
-    elapsed = (now - progress.last_active_at).total_seconds() if progress.last_active_at else 60
+    elapsed = (now - progress.last_active_at).total_seconds() if progress.last_active_at else (0 if recruit and recruit.new_workflow else 60)
     allowed_growth = max(15, int(elapsed * 3) + 10)
     if watched_seconds > progress.max_watched_seconds:
         proposed_growth = watched_seconds - progress.max_watched_seconds
@@ -1350,7 +1405,7 @@ async def training_question_answer(
 ):
     reg = get_training_cookie_registration(request, db)
     rate_limit(f"training_answer_{reg.id}", max_requests=30, window=60)
-    ensure_training_required(reg, db)
+    recruit = ensure_training_required(reg, db)
 
     question = db.query(TrainingQuestion).filter(
         TrainingQuestion.id == question_id,
@@ -1364,8 +1419,13 @@ async def training_question_answer(
     if selected_option_index < 0 or selected_option_index >= len(options):
         raise HTTPException(400, "请选择有效选项")
 
-    progress = get_or_create_training_progress(reg.id, db)
-    if progress.max_watched_seconds < question.trigger_seconds:
+    progress = get_or_create_training_progress(reg.id, db, defer_start=bool(recruit and recruit.new_workflow))
+    if recruit and recruit.new_workflow:
+        if reg.quiz_result == "passed" or (reg.has_experience and not reg.quiz_result and not progress.started_at and get_active_training_questions(db)):
+            raise HTTPException(409, "当前无法提交视频题")
+        if progress.max_watched_seconds < question.trigger_seconds:
+            raise HTTPException(400, "请观看至此题所在的视频位置")
+    elif progress.max_watched_seconds < question.trigger_seconds:
         progress.max_watched_seconds = question.trigger_seconds
     if progress.current_seconds < question.trigger_seconds:
         progress.current_seconds = question.trigger_seconds
@@ -1513,6 +1573,7 @@ async def add_recruit(
         end_time=end_time,
         qq_group=normalize_qq_group_url(qq_group),
         has_floor_supervisors=has_floor_supervisors,
+        new_workflow=os.getenv("KAOWU_NEW_WORKFLOW") == "1" and bool(os.getenv("KAOWU_PAYMENT_KEY")),
         training_required=training_required,
     )
     db.add(recruit)
@@ -1771,6 +1832,8 @@ async def view_registrations(request: Request, recruit_id: int, db: Session = De
     rows = []
     for r in regs:
         training = serialize_training_progress(progress_map.get(r.id))
+        if r.quiz_result == "passed":
+            training.update(is_completed=True, training_status="答题通过，免看视频", progress_pct=100)
         q_stats = question_stats.get(r.id, {})
         if not recruit.training_required:
             training["is_completed"] = True
@@ -1778,7 +1841,7 @@ async def view_registrations(request: Request, recruit_id: int, db: Session = De
             training["progress_pct"] = 100
             training["watched_text"] = ""
             training["completed_at"] = ""
-        elif active_question_count and q_stats.get("answered_question_count", 0) < active_question_count:
+        elif training["training_status"] != "答题通过，免看视频" and active_question_count and q_stats.get("answered_question_count", 0) < active_question_count:
             training["is_completed"] = False
             training["training_status"] = "学习中" if training["max_watched_seconds"] > 0 else "未开始"
             training["completed_at"] = ""
@@ -1790,6 +1853,8 @@ async def view_registrations(request: Request, recruit_id: int, db: Session = De
             "phone": r.phone,
             "qq": r.qq,
             "has_experience": r.has_experience,
+            "payment_required": recruit.new_workflow,
+            "payment_completed": bool(r.bank_account),
             "ip_address": r.ip_address,
             "create_time": r.create_time.strftime("%Y-%m-%d %H:%M") if r.create_time else None,
             "answered_question_count": q_stats.get("answered_question_count", 0),
@@ -1925,8 +1990,90 @@ async def student_register(
         "msg": "报名成功",
         "qq_group": recruit.qq_group,
         "reg_id": new_registration_id,
+        "payment_required": recruit.new_workflow,
         "training_required": bool(recruit.training_required),
     }
+
+def payment_cipher():
+    from cryptography.fernet import Fernet
+    key = os.getenv("KAOWU_PAYMENT_KEY")
+    if not key:
+        raise HTTPException(503, "收款服务暂未配置，请联系管理员")
+    return Fernet(key.encode())
+
+
+@app.post("/api/payment/{reg_id}")
+async def payment_details(reg_id: int, request: Request, body: dict, db: Session = Depends(get_db)):
+    rate_limit(f"payment_{get_client_ip(request)}", max_requests=20, window=60)
+    if not all(isinstance(body.get(key), str) for key in ("student_id", "phone", "qq")):
+        raise HTTPException(400, "请输入报名时填写的学号、手机号和 QQ 号")
+    reg = db.query(Registration).filter_by(
+        id=reg_id, student_id=body["student_id"], phone=body["phone"], qq=body["qq"]
+    ).first()
+    if not reg or not db.query(Recruitment).filter_by(id=reg.recruitment_id, new_workflow=True).first():
+        raise HTTPException(404, "报名或身份信息不匹配")
+    cipher = payment_cipher()
+    previous = reg if reg.bank_account else db.query(Registration).filter(
+        Registration.student_id == reg.student_id, Registration.name == reg.name,
+        Registration.phone == reg.phone, Registration.qq == reg.qq,
+        Registration.bank_account.is_not(None), Registration.id != reg.id,
+    ).order_by(Registration.id.desc()).first()
+    action = body.get("action")
+    if action == "lookup":
+        if not previous:
+            return {"saved": False}
+        account = cipher.decrypt(previous.bank_account.encode()).decode()
+        start = (len(account) - 4) // 2
+        return JSONResponse({"saved": True, "bank_name": previous.bank_name,
+                             "masked": account[:start] + "****" + account[start + 4:],
+                             "source_id": previous.id}, headers={"Cache-Control": "no-store"})
+    if reg.bank_account:
+        raise HTTPException(409, "本项目的收款信息已确认，如需修改请联系管理员")
+    if action == "reuse" and previous and previous.id == body.get("source_id"):
+        values = {"bank_name": previous.bank_name, "bank_account": previous.bank_account}
+    elif action == "save":
+        bank = str(body.get("bank_name") or "").strip()
+        account = "".join(str(body.get("bank_account") or "").split())
+        if not 8 <= len(account) <= 32 or not account.isascii() or not account.isdigit():
+            raise HTTPException(400, "请输入有效的银行卡号")
+        if not 4 <= len(bank) <= 100 or not any(c in bank for c in ("支行", "分行", "营业部", "分理处", "支局", "网点", "分社")):
+            raise HTTPException(400, "请从银行 App 复制开户网点全称，填写到具体支行或营业网点")
+        if bank.endswith("分行") and body.get("confirm_branch") is not True:
+            return {"confirm_branch": True}
+        values = {"bank_name": bank, "bank_account": cipher.encrypt(account.encode()).decode()}
+    else:
+        raise HTTPException(409, "收款资料已变动，请重新查询")
+    updated = db.query(Registration).filter(
+        Registration.id == reg.id, Registration.bank_account.is_(None)
+    ).update(values, synchronize_session=False)
+    if not updated:
+        raise HTTPException(409, "本项目的收款信息已确认")
+    db.commit()
+    return {"saved": True}
+
+
+@app.get("/api/admin/payment/{recruit_id}")
+async def export_payment(recruit_id: int, request: Request, db: Session = Depends(get_db)):
+    check_admin_login(request)
+    if not db.query(Recruitment).filter_by(id=recruit_id, new_workflow=True).first():
+        raise HTTPException(404, "该项目未启用收款补填")
+    from openpyxl import Workbook
+    cipher = payment_cipher()
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["学号", "姓名", "开户网点", "银行卡号", "填写状态"])
+    for reg in db.query(Registration).filter_by(recruitment_id=recruit_id).order_by(Registration.id):
+        account = cipher.decrypt(reg.bank_account.encode()).decode() if reg.bank_account else ""
+        sheet.append([reg.student_id, reg.name, reg.bank_name or "", account, "已确认" if account else "待补填"])
+        for cell in sheet[sheet.max_row]:
+            cell.data_type = "s"
+    output = BytesIO()
+    workbook.save(output)
+    output.seek(0)
+    return StreamingResponse(output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": f"attachment; filename=payment-{recruit_id}.xlsx",
+                                      "Cache-Control": "no-store"})
+
 
 # 查询我的报名记录（新增可取消标识+报名ID+QQ号）
 @app.post("/api/my-registrations")
@@ -1973,25 +2120,29 @@ async def my_registrations(
                     can_cancel = True
             training_required = bool(recruit.training_required)
             training = serialize_training_progress(progress_map.get(reg.id))
+            if reg.quiz_result == "passed":
+                training.update(is_completed=True, training_status="答题通过，免看视频", progress_pct=100)
             if not training_required:
                 training["is_completed"] = True
                 training["training_status"] = "无需培训"
                 training["progress_pct"] = 100
                 training["watched_text"] = ""
                 training["completed_at"] = ""
-            elif active_question_count and question_stats.get(reg.id, {}).get("answered_question_count", 0) < active_question_count:
+            elif training["training_status"] != "答题通过，免看视频" and active_question_count and question_stats.get(reg.id, {}).get("answered_question_count", 0) < active_question_count:
                 training["is_completed"] = False
                 training["training_status"] = "学习中" if training["max_watched_seconds"] > 0 else "未开始"
                 training["completed_at"] = ""
 
             result.append({
                 "reg_id": reg.id,  # 新增报名ID
+                "payment_required": recruit.new_workflow,
+                "payment_completed": bool(reg.bank_account),
                 "recruit_id": recruit.id,  # 新增招募ID
                 "exam_name": recruit.exam_name,
                 "create_time": reg.create_time.strftime("%Y-%m-%d %H:%M"),
                 "status": "已报名",
                 "can_cancel": can_cancel,  # 新增可取消标识
-                "qq": reg.qq,  # 新增QQ号
+                "qq": None if recruit.new_workflow else reg.qq,
                 "gender": reg.gender,
                 "qq_group": recruit.qq_group,  # 考务QQ群号
                 "training_required": training_required,
@@ -2005,7 +2156,7 @@ async def send_verify_code(
     background_tasks: BackgroundTasks,
     reg_id: int = Form(...),
     recruit_id: int = Form(...),
-    email: str = Form(...),
+    email: str = Form(""),
     db: Session = Depends(get_db)
 ):
     rate_limit(f"send_code_{reg_id}", max_requests=3, window=300)
@@ -2018,6 +2169,11 @@ async def send_verify_code(
         raise HTTPException(404, "招募记录不存在")
     if not recruit.is_active or (recruit.end_time and now_beijing() > recruit.end_time):
         raise HTTPException(400, "该招募已截止，无法取消报名")
+
+    if recruit.new_workflow:
+        if reg.recruitment_id != recruit.id:
+            raise HTTPException(404, "报名记录不存在")
+        email = f"{reg.qq}@qq.com"
 
     if not email.endswith("@qq.com") or not email.split("@")[0].isdigit():
         raise HTTPException(400, "请输入正确的QQ邮箱")
@@ -2096,6 +2252,8 @@ async def export_excel(request: Request, recruit_id: int, db: Session = Depends(
     data = []
     for reg in regs:
         training = serialize_training_progress(progress_map.get(reg.id))
+        if reg.quiz_result == "passed":
+            training.update(is_completed=True, training_status="答题通过，免看视频", progress_pct=100)
         q_stats = question_stats.get(reg.id, {})
         if not recruit.training_required:
             training["training_status"] = "无需培训"
@@ -2104,7 +2262,7 @@ async def export_excel(request: Request, recruit_id: int, db: Session = Depends(
             training["last_active_at"] = ""
             training["completed_at"] = ""
             q_stats = {}
-        elif active_question_count and q_stats.get("answered_question_count", 0) < active_question_count:
+        elif training["training_status"] != "答题通过，免看视频" and active_question_count and q_stats.get("answered_question_count", 0) < active_question_count:
             training["is_completed"] = False
             training["training_status"] = "学习中" if training["max_watched_seconds"] > 0 else "未开始"
             training["completed_at"] = ""
@@ -2199,8 +2357,10 @@ async def admin_training_overview(request: Request, recruit_id: int | None = Non
     completed = learning = not_started = 0
     for reg in regs:
         training = serialize_training_progress(progress_map.get(reg.id))
+        if reg.quiz_result == "passed":
+            training.update(is_completed=True, training_status="答题通过，免看视频", progress_pct=100)
         q_stats = question_stats.get(reg.id, {})
-        if active_question_count and q_stats.get("answered_question_count", 0) < active_question_count:
+        if reg.quiz_result != "passed" and active_question_count and q_stats.get("answered_question_count", 0) < active_question_count:
             training["is_completed"] = False
             training["training_status"] = "学习中" if training["max_watched_seconds"] > 0 else "未开始"
             training["completed_at"] = ""
