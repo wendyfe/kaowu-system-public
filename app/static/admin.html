@@ -973,11 +973,11 @@
                                 <div class="btn-group tool-mode-group w-100" role="group">
                                     <input type="radio" class="btn-check" name="layout_mode" id="seatLayoutStack" value="stack_cut" checked>
                                     <label class="btn btn-outline-primary" for="seatLayoutStack">
-                                        <strong>裁切成叠模式</strong><br><span class="small text-muted">每30个考场为一批，批内按01-30号分页</span>
+                                        <strong>裁切成叠模式</strong><br><span class="small text-muted">连续排版，裁切后按列收叠，使用最少页数</span>
                                     </label>
                                     <input type="radio" class="btn-check" name="layout_mode" id="seatLayoutRoom" value="room_page">
                                     <label class="btn btn-outline-primary" for="seatLayoutRoom">
-                                        <strong>单考场整页模式</strong><br><span class="small text-muted">每页一个考场，放 01-30 号</span>
+                                        <strong>单考场独立分页模式</strong><br><span class="small text-muted">每个考场独立起页，可跨页，不混排</span>
                                     </label>
                                 </div>
                             </div>
@@ -990,26 +990,22 @@
                                     </label>
                                     <input type="radio" class="btn-check" name="border_mode" id="seatBorderNone" value="none">
                                     <label class="btn btn-outline-primary" for="seatBorderNone">
-                                        <strong>不打印边框</strong><br><span class="small text-muted">标签纸使用，外圈内容避让6mm</span>
+                                        <strong>不打印边框</strong><br><span class="small text-muted">保留内部竖线，外圈内容避让6mm</span>
                                     </label>
                                 </div>
                             </div>
 
-                            <div id="seatNumberFields" class="row g-3">
-                                <div class="col-sm-6">
+                            <div class="row g-3 mb-3">
+                                <div id="seatNumberFields" class="col-sm-6">
                                     <label class="form-label">考场数量</label>
                                     <input type="number" class="form-control" name="num_rooms" min="1">
                                 </div>
                                 <div class="col-sm-6">
-                                    <label class="form-label">每考场座位数</label>
-                                    <input type="number" class="form-control" name="num_seats" min="1" max="30" value="30" required>
-                                </div>
-                                <div class="col-sm-6">
-                                    <label class="form-label">编号字号</label>
-                                    <input type="number" class="form-control" name="font_size" min="8" value="40" required>
+                                    <label class="form-label">每考场标准人数</label>
+                                    <input type="number" class="form-control" name="num_seats" min="1" max="100000" value="30" required>
+                                    <div class="form-text">纯数字按满员生成，带考生信息按实际名单生成。</div>
                                 </div>
                             </div>
-
                             <div id="seatRosterFields" class="d-none">
                                 <div class="row g-3">
                                     <div class="col-md-7">
@@ -1037,10 +1033,21 @@
                                 <div id="seatPrecheckResult" class="tool-precheck-box mt-3 d-none"></div>
                             </div>
 
-                            <input type="hidden" name="cols" value="3">
-                            <input type="hidden" name="rows" value="10">
-                            <button type="submit" class="btn btn-custom mt-3" id="seatGenerateBtn" data-default-label="生成桌贴 PDF">生成桌贴 PDF</button>
+                            <div class="bg-light border rounded p-3 my-3" aria-live="polite">
+                                <div class="fw-semibold" id="seatEstimate"></div>
+                                <div class="small text-muted mt-1" id="seatSpec"></div>
+                            </div>
+                            <div class="d-flex flex-wrap gap-2">
+                                <button type="button" class="btn btn-outline-primary" id="seatPreview">预览桌贴</button>
+                                <button type="button" class="btn btn-outline-danger" id="seatExceptions" hidden>预览异常桌贴</button>
+                                <button type="submit" class="btn btn-custom" id="seatGenerateBtn">生成桌贴 PDF</button>
+                            </div>
                         </form>
+                        <dialog id="seatDialog" aria-labelledby="seatDialogTitle" class="border-0 rounded shadow p-4" style="width:min(94vw,960px)">
+                            <h5 id="seatDialogTitle"></h5>
+                            <div id="seatDialogBody" style="max-height:68vh;overflow:auto"></div>
+                            <div id="seatDialogActions" class="d-flex flex-wrap gap-2 justify-content-end mt-3"></div>
+                        </dialog>
                     </div>
                 </div>
 
@@ -3915,15 +3922,145 @@
 
         checkInvigilatorDraft();
 
-        let seatPrecheckOk = false;
+        const seatForm = document.getElementById('toolSeatLabelsForm');
+        const seatFields = seatForm.elements;
+        const seatPreview = document.getElementById('seatPreview');
+        const seatExceptions = document.getElementById('seatExceptions');
+        const seatDialog = document.getElementById('seatDialog');
+        let seatCheck = null;
+        let seatRevision = 0;
+        let seatBusy = false;
+
+        function updateSeatEstimate() {
+            const roster = seatIsRosterMode();
+            const capacity = roster ? 20 : 30;
+            const stack = seatFields.layout_mode.value === 'stack_cut';
+            const standard = seatFields.num_seats.valueAsNumber;
+            const rooms = roster ? seatCheck?.summary.room_count : seatFields.num_rooms.valueAsNumber;
+            const count = roster ? seatCheck?.summary.student_count : rooms * standard;
+            const ready = roster ? seatCheck?.ok : seatFields.num_seats.validity.valid &&
+                seatFields.num_rooms.validity.valid && rooms > 0 && count > 0 && count <= 100000;
+            document.getElementById('seatSpec').textContent = (roster
+                ? 'A4 · 2 列 × 10 行 · 每格 105 × 29.7 mm'
+                : 'A4 · 3 列 × 10 行 · 每格 70 × 29.7 mm') +
+                (stack ? '。请单面原尺寸打印，第一页在上，裁切后逐列从上到下、从左到右收叠。'
+                       : '。每个考场独立起页，按实际大小单面打印。');
+            const estimate = document.getElementById('seatEstimate');
+            for (const button of [seatPreview, seatExceptions, document.getElementById('seatGenerateBtn')]) {
+                button.disabled = seatBusy || !ready;
+            }
+            seatExceptions.hidden = !roster || !seatCheck?.warnings.some(w => w.type === '字号过小');
+            if (!ready) {
+                estimate.textContent = roster ? '名单预检通过后显示打印预估' :
+                    count > 100000 ? '单次最多生成 100000 张桌贴' : '输入考场数量和标准人数后显示打印预估';
+                return;
+            }
+            const pages = stack ? Math.ceil(count / capacity) : roster
+                ? seatCheck.stats.reduce((sum, room) => sum + Math.ceil(room.count / capacity), 0)
+                : rooms * Math.ceil(standard / capacity);
+            const slots = pages * capacity;
+            estimate.textContent = `预计打印 ${pages} 页 · ${rooms} 个考场 · ${count} 张桌贴 · 每页 ${capacity} 格 · 空白 ${slots-count} 格 · 利用率 ${(count/slots*100).toFixed(2)}%`;
+        }
+
+        function showSeatDialog(title, messages, actions, blob) {
+            const body = document.getElementById('seatDialogBody');
+            const footer = document.getElementById('seatDialogActions');
+            document.getElementById('seatDialogTitle').textContent = title;
+            body.replaceChildren();
+            footer.replaceChildren();
+            for (const message of messages) {
+                const line = document.createElement('div');
+                line.textContent = message;
+                body.append(line);
+            }
+            const url = blob && URL.createObjectURL(blob);
+            if (url) {
+                const frame = document.createElement('iframe');
+                frame.title = title;
+                frame.src = url;
+                frame.style.cssText = 'width:100%;height:65vh;border:0';
+                body.append(frame);
+            }
+            for (const [key, label] of actions) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = key === 'ok' ? 'btn btn-primary' : 'btn btn-outline-secondary';
+                button.textContent = label;
+                button.onclick = () => seatDialog.close(key);
+                footer.append(button);
+            }
+            seatDialog.returnValue = '';
+            seatDialog.showModal();
+            return new Promise(resolve => seatDialog.addEventListener('close', () => {
+                body.replaceChildren();
+                if (url) URL.revokeObjectURL(url);
+                resolve(seatDialog.returnValue);
+            }, {once: true}));
+        }
+
+        async function outputSeatLabels(action) {
+            if (seatBusy || !seatForm.reportValidity() || (seatIsRosterMode() && !seatCheck?.ok)) return;
+            const revision = seatRevision;
+            const data = new FormData(seatForm);
+            const warnings = seatCheck?.warnings || [];
+            const underfilled = warnings.filter(w => w.type === '非尾考场不满员');
+            const small = warnings.filter(w => w.type === '字号过小');
+            seatBusy = true;
+            updateSeatEstimate();
+            try {
+                if (underfilled.length) {
+                    const choice = await showSeatDialog('非尾考场不满员，请核对名单',
+                        [...underfilled.map(w => w.message), '继续后将按实际人数排版，不补空白桌贴。'],
+                        [['cancel','返回检查'], ['ok','确认无误，继续']]);
+                    if (choice !== 'ok') return;
+                    data.set('confirm_underfilled', 'true');
+                }
+                if (small.length && action !== 'exceptions') {
+                    const choice = await showSeatDialog('以下内容需要进一步缩小字号',
+                        small.map(w => w.message), [['cancel','返回修改'], ['exceptions','预览异常桌贴'], ['ok','允许缩小，继续']]);
+                    if (choice === 'exceptions') action = choice;
+                    else if (choice === 'ok') data.set('confirm_small', 'true');
+                    else return;
+                }
+                if (action === 'exceptions') data.set('exceptions_only', 'true');
+                const response = await fetch('/api/tools/seat-labels', {
+                    method: 'POST', body: data, headers: {'X-CSRF-Token': getCsrf()}
+                });
+                if (!response.ok) {
+                    const err = await response.json();
+                    throw new Error(typeof err.detail === 'string' ? err.detail : '生成失败，请检查输入');
+                }
+                const pdf = await response.blob();
+                if (revision !== seatRevision) return;
+                if (action === 'download') downloadBlob(pdf, '考场桌贴.pdf');
+                else await showSeatDialog(action === 'exceptions' ? '异常桌贴预览 · 仅显示含异常的页面' : '桌贴打印预览',
+                    [], [['cancel','关闭预览']], pdf);
+            } catch (err) {
+                showToast(err.message, 'danger');
+            } finally {
+                seatBusy = false;
+                updateSeatEstimate();
+            }
+        }
+
+        seatPreview.onclick = () => outputSeatLabels('preview');
+        seatExceptions.onclick = () => outputSeatLabels('exceptions');
+        seatForm.addEventListener('input', e => {
+            seatRevision++;
+            if (['num_seats', 'exam_badge'].includes(e.target.name)) resetSeatPrecheck();
+            updateSeatEstimate();
+        });
+
 
         function seatIsRosterMode() {
             return document.querySelector('input[name="content_mode"]:checked')?.value === 'roster';
         }
 
         function resetSeatPrecheck() {
-            seatPrecheckOk = false;
-            document.getElementById('seatGenerateBtn').disabled = seatIsRosterMode();
+            seatRevision++;
+            seatCheck = null;
+            updateSeatEstimate();
+
             document.getElementById('seatReportBtn').disabled = true;
             const result = document.getElementById('seatPrecheckResult');
             if (result) {
@@ -3941,7 +4078,7 @@
                 numRooms.required = !rosterMode;
                 numRooms.disabled = rosterMode;
             }
-            document.getElementById('seatGenerateBtn').disabled = rosterMode && !seatPrecheckOk;
+            updateSeatEstimate();
         }
 
         function renderSeatPrecheck(data) {
@@ -4023,6 +4160,9 @@
                 showToast('请选择编号字段', 'warning');
                 return;
             }
+            if (!seatFields.num_seats.reportValidity()) return;
+            resetSeatPrecheck();
+            const revision = seatRevision;
             const button = document.getElementById('seatPrecheckBtn');
             const defaultLabel = button.textContent;
             button.disabled = true;
@@ -4030,7 +4170,8 @@
             const data = new FormData();
             data.append('roster_file', fileInput.files[0]);
             data.append('id_column', idColumn);
-            data.append('num_seats', form.querySelector('input[name="num_seats"]').value || '30');
+            data.append('num_seats', seatFields.num_seats.value);
+            data.append('exam_badge', seatFields.exam_badge.value);
             try {
                 const res = await fetch('/api/tools/seat-labels/precheck', {
                     method: 'POST',
@@ -4042,10 +4183,12 @@
                     showToast(body.detail || '预检失败', 'danger');
                     return;
                 }
-                seatPrecheckOk = !!body.ok;
+                if (revision !== seatRevision) return;
+                seatCheck = body;
+                updateSeatEstimate();
                 renderSeatPrecheck(body);
                 document.getElementById('seatReportBtn').disabled = false;
-                document.getElementById('seatGenerateBtn').disabled = !seatPrecheckOk;
+
                 showToast(body.ok ? '预检通过，可以生成 PDF' : '预检未通过，请修正错误', body.ok ? 'success' : 'danger');
             } catch (err) {
                 showToast('预检失败，请重试', 'danger');
@@ -4066,7 +4209,8 @@
             const data = new FormData();
             data.append('roster_file', fileInput.files[0]);
             data.append('id_column', idColumn);
-            data.append('num_seats', form.querySelector('input[name="num_seats"]').value || '30');
+            data.append('num_seats', seatFields.num_seats.value);
+            data.append('exam_badge', seatFields.exam_badge.value);
             try {
                 const res = await fetch('/api/tools/seat-labels/precheck-report', {
                     method: 'POST',
@@ -4100,11 +4244,7 @@
 
         document.getElementById('toolSeatLabelsForm')?.addEventListener('submit', e => {
             e.preventDefault();
-            if (seatIsRosterMode() && !seatPrecheckOk) {
-                showToast('请先完成名单预检，预检通过后才能生成', 'warning');
-                return;
-            }
-            submitToolForm(e.target, '/api/tools/seat-labels');
+            outputSeatLabels('download');
         });
 
         document.getElementById('toolMergeForm')?.addEventListener('submit', e => {

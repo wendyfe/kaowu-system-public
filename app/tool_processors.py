@@ -586,11 +586,16 @@ def _seat_key(room_no: int, seat_no: int) -> tuple[int, int]:
     return room_no, seat_no
 
 
+MAX_SEAT_LABELS = 100_000
+
+
 def validate_seat_label_roster(
     file_bytes: bytes,
     id_column: str,
     standard_seats: int = 30,
 ) -> dict:
+    if not 1 <= standard_seats <= MAX_SEAT_LABELS:
+        raise ValueError(f"标准座位数须在 1 至 {MAX_SEAT_LABELS} 之间")
     df = _read_excel_text(file_bytes)
     df.columns = [str(col).strip() for col in df.columns]
     id_column = (id_column or "").strip()
@@ -628,6 +633,9 @@ def validate_seat_label_roster(
     if errors:
         return _build_seat_precheck_result(errors, warnings, stats, records, standard_seats)
 
+    if df.empty or len(df) > MAX_SEAT_LABELS:
+        raise ValueError(f"名单须包含 1 至 {MAX_SEAT_LABELS} 名考生")
+
     raw_records_by_key = {}
     room_seats = {}
 
@@ -640,13 +648,13 @@ def validate_seat_label_roster(
         room_no = _parse_positive_int(room_raw)
         seat_no = _parse_positive_int(seat_raw)
 
-        if room_no is None:
+        if room_no is None or room_no > MAX_SEAT_LABELS:
             errors.append({
                 "type": "考场号不合法",
                 "room_no": room_raw,
                 "seat_no": seat_raw,
                 "names": name,
-                "message": f"第 {excel_row} 行考场号不是正整数：{room_raw or '空'}",
+                "message": f"第 {excel_row} 行考场号须在 1 至 {MAX_SEAT_LABELS} 之间：{room_raw or '空'}",
             })
             continue
         if seat_no is None or seat_no > standard_seats:
@@ -741,19 +749,13 @@ def validate_seat_label_roster(
                 "remark": "" if count == standard_seats else f"不满员，{count}人",
             })
 
-        seen_underfilled = None
-        for stat in stats:
-            if stat["count"] < standard_seats and seen_underfilled is None:
-                seen_underfilled = stat
-            elif stat["count"] == standard_seats and seen_underfilled is not None:
+        for stat in stats[:-1]:
+            if not stat["full"]:
+                room, count = stat["room_no"], stat["count"]
                 warnings.append({
-                    "type": "不满员考场后存在满员考场",
-                    "room_no": seen_underfilled["room_no"],
-                    "seat_no": "",
-                    "names": "",
-                    "message": f"{seen_underfilled['room_no']}考场只有{seen_underfilled['count']}人，但后续 {stat['room_no']}考场为{standard_seats}人，请确认是否为特殊安排。",
+                    "type": "非尾考场不满员", "room_no": room, "seat_no": "", "names": "",
+                    "message": f"第{room}考场实际{count}人，标准{standard_seats}人，缺少{standard_seats-count}人。",
                 })
-                break
 
     return _build_seat_precheck_result(errors, warnings, stats, records, standard_seats)
 
@@ -807,183 +809,152 @@ def generate_seat_label_precheck_report(precheck: dict) -> BytesIO:
     return output
 
 
-def generate_seat_labels_pdf_v2(
-    layout_mode: str,
-    content_mode: str,
-    border_mode: str = "print",
-    exam_badge: str = "",
-    num_rooms: int | None = None,
-    num_seats: int = 30,
-    cols: int = 3,
-    rows: int = 10,
-    font_size: int = 40,
-    roster_precheck: dict | None = None,
-    id_column: str | None = None,
-) -> BytesIO:
-    try:
-        from reportlab.lib import colors
-        from reportlab.lib.pagesizes import A4
-        from reportlab.lib.units import mm
-        from reportlab.pdfbase import pdfmetrics
-        from reportlab.pdfbase.cidfonts import UnicodeCIDFont
-        from reportlab.pdfgen import canvas
-    except ImportError as exc:
-        raise RuntimeError("缺少 reportlab 依赖，请先安装 requirements.txt") from exc
-
-    if layout_mode not in {"stack_cut", "room_page"}:
+def seat_label_pages(keys, capacity, layout_mode):
+    """Keys are sorted by room and seat. Slot order is column-major."""
+    if layout_mode == "stack_cut":
+        depth = math.ceil(len(keys) / capacity)
+        for page in range(depth):
+            yield keys[page::depth]
+    elif layout_mode == "room_page":
+        from itertools import groupby
+        for _, group in groupby(keys, key=lambda key: key[0]):
+            room = list(group)
+            for start in range(0, len(room), capacity):
+                yield room[start:start + capacity]
+    else:
         raise ValueError("生成模式无效")
-    if content_mode not in {"numbers", "roster"}:
-        raise ValueError("内容类型无效")
-    if border_mode not in {"print", "none"}:
-        raise ValueError("边框模式无效")
-    exam_badge = (exam_badge or "").strip()
-    if cols != 3 or rows != 10:
-        raise ValueError("桌贴版式固定为 3 列 x 10 行")
-    if num_seats < 1:
-        raise ValueError("座位数必须大于 0")
 
-    records = {}
-    if content_mode == "roster":
-        if not roster_precheck or not roster_precheck.get("ok"):
-            raise ValueError("名单预检未通过")
-        records = roster_precheck.get("records", {})
-        num_rooms = roster_precheck.get("summary", {}).get("room_count", 0)
-        num_seats = roster_precheck.get("standard_seats", num_seats)
-        if not id_column:
-            raise ValueError("请选择编号字段")
-    if not num_rooms or num_rooms < 1:
-        raise ValueError("考场数量必须大于 0")
 
+def _seat_info_lines(room, record, badge, column):
+    """Use the same safe area for every slot, including edge labels."""
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.lib.units import mm
+
+    fields = []
+    if badge:
+        fields.append(("考试名称", badge, 10))
+    fields.extend([
+        ("考场", f"第{room}考场", 11),
+        ("姓名", f"姓名：{record['name']}", 11),
+        (column, f"{column}：{record['identifier']}", 10),
+    ])
+    # Try normal spacing, then a narrower seat panel, then two-line fields.
+    for width_mm, wrap in ((62, False), (70, False), (70, True)):
+        width = width_mm * mm
+        lines, small = [], []
+        for label, text, preferred in fields:
+            points = pdfmetrics.stringWidth(text, "STSong-Light", 1)
+            parts = [text]
+            size = min(preferred, width / max(points, 0.01))
+            if size < 8 and wrap and label in ("考试名称", "姓名"):
+                mid = len(text) // 2
+                parts = [text[:mid], text[mid:]]
+                longest = max(pdfmetrics.stringWidth(p, "STSong-Light", 1) for p in parts)
+                size = min(preferred, width / longest)
+            if size < 8:
+                small.append(label)
+            lines.extend((part, size) for part in parts)
+        if not small:
+            break
+    # Up to six lines in the 21.7 mm safe height, including leading.
+    ceiling = (21.7 * mm / len(lines)) / 1.2
+    return width, [(text, min(size, ceiling)) for text, size in lines], small
+
+
+def prepare_seat_roster(file_bytes, id_column, standard_seats, badge=""):
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+
+    check = validate_seat_label_roster(file_bytes, id_column, standard_seats)
+    if not check["ok"]:
+        return check
     pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
-    page_width, page_height = A4
-    cell_width = page_width / cols
-    cell_height = page_height / rows
-    label_inset = 2 * mm
-    label_width = cell_width - label_inset * 2
-    label_height = cell_height - label_inset * 2
-    print_safe_margin = 6 * mm
-    labels_per_page = cols * rows
+    check["layouts"] = {}
+    badge_warned = False
+    for key, record in sorted(check["records"].items()):
+        room, seat = key
+        layout = _seat_info_lines(room, record, badge.strip(), id_column.strip())
+        check["layouts"][key] = layout
+        for field in layout[2]:
+            if field == "考试名称":
+                if badge_warned:
+                    continue
+                badge_warned = True
+                message = "整份名单的考试名称需缩至 8 磅以下，请缩短名称或确认缩小。"
+            else:
+                message = f"第{room}考场 {seat:02d}号的{field}需缩至 8 磅以下，请核对或确认缩小。"
+            check["warnings"].append(dict(type="字号过小", room_no=room, seat_no=seat, message=message))
+    return check
 
+
+def generate_seat_labels_pdf_v2(
+    layout_mode: str, content_mode: str, border_mode: str = "print",
+    exam_badge: str = "", num_rooms: int | None = None, num_seats: int = 30,
+    roster_precheck: dict | None = None, id_column: str | None = None,
+    exceptions_only: bool = False,
+) -> BytesIO:
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import mm
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+    from reportlab.pdfgen import canvas
+
+    if content_mode not in ("numbers", "roster") or border_mode not in ("print", "none"):
+        raise ValueError("桌贴模式无效")
+    pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
+    roster = content_mode == "roster"
+    if roster:
+        if not roster_precheck or not roster_precheck.get("ok") or not id_column:
+            raise ValueError("名单预检未通过")
+        keys = sorted(roster_precheck["records"])
+        layouts = roster_precheck.get("layouts") or {
+            key: _seat_info_lines(key[0], roster_precheck["records"][key], exam_badge.strip(), id_column)
+            for key in keys
+        }
+    else:
+        if not num_rooms or num_rooms < 1 or num_seats < 1 or num_rooms * num_seats > MAX_SEAT_LABELS:
+            raise ValueError(f"考场数和座位数须为正整数，单次最多生成 {MAX_SEAT_LABELS} 张桌贴")
+        keys = [(r, s) for r in range(1, num_rooms + 1) for s in range(1, num_seats + 1)]
+    if exceptions_only and (not roster or not any(layouts[k][2] for k in keys)):
+        raise ValueError("没有需要缩小字号的桌贴")
+
+    cols, rows = (2 if roster else 3), 10
+    width, height = A4[0] / cols, A4[1] / rows
     output = BytesIO()
     pdf = canvas.Canvas(output, pagesize=A4)
 
-    def label_xy(index: int):
-        col = index // rows
-        row = index % rows
-        cell_x = col * cell_width
-        cell_y = page_height - (row + 1) * cell_height
-        x = cell_x + label_inset
-        y = cell_y + label_inset
-        return x, y, col, row
+    def centered(text, font, maximum, left, right, center_y):
+        size = min(maximum, (right - left) / pdf.stringWidth(text, font, 1))
+        pdf.setFont(font, size)
+        pdf.drawCentredString((left + right) / 2, center_y - size * 0.34, text)
 
-    def fit_font_size(text: str, width: float, font_name: str, max_size: int, min_size: int):
-        size = max_size
-        while size > min_size and pdf.stringWidth(text, font_name, size) > width:
-            size -= 0.5
-        return size
-
-    def draw_fit_center(text: str, x: float, y: float, width: float, font_name: str, max_size: int, min_size: int):
-        size = fit_font_size(text, width, font_name, max_size, min_size)
-        pdf.setFont(font_name, size)
-        pdf.drawCentredString(x, y, text)
-
-    def draw_fit_left(text: str, x: float, y: float, width: float, font_name: str, max_size: int, min_size: int):
-        size = fit_font_size(text, width, font_name, max_size, min_size)
-        pdf.setFont(font_name, size)
-        pdf.drawString(x, y, text)
-
-    def draw_fit_right(text: str, right_x: float, y: float, width: float, font_name: str, max_size: int, min_size: int):
-        size = fit_font_size(text, width, font_name, max_size, min_size)
-        pdf.setFont(font_name, size)
-        pdf.drawRightString(right_x, y, text)
-
-    def draw_label(index: int, room_no: int, seat_no: int):
-        x, y, col, row = label_xy(index)
-        if border_mode == "print":
-            pdf.setLineWidth(0.8)
-            pdf.setStrokeColor(colors.black)
-            pdf.rect(x, y, label_width, label_height)
-
-        record = records.get((room_no, seat_no)) if content_mode == "roster" else True
-        if not record:
-            return
-
-        title = f"{room_no}-{seat_no:02d}"
-        content_left = x + 2 * mm
-        content_right = x + label_width - 2 * mm
-        if border_mode == "none":
-            if col == 0:
-                content_left = max(content_left, print_safe_margin)
-            if col == cols - 1:
-                content_right = min(content_right, page_width - print_safe_margin)
-        content_width = content_right - content_left
-
-        if content_mode == "numbers":
-            draw_fit_center(title, content_left + content_width / 2, y + label_height / 2 - font_size / 2.8, content_width, "Helvetica-Bold", font_size, 12)
-            return
-
-        text_x = content_left
-        info_width = content_width
-        content_bottom = y
-        content_top = y + label_height
-        if border_mode == "none":
-            if row == 0:
-                content_top = min(content_top, page_height - print_safe_margin)
-            if row == rows - 1:
-                content_bottom = max(content_bottom, print_safe_margin)
-
-        section_gap = 2 * mm
-        right_width = info_width * 0.32
-        left_width = info_width - right_width - section_gap
-        right_left = content_right - right_width
-        right_center_x = right_left + right_width / 2
-        content_center_y = content_bottom + (content_top - content_bottom) / 2
-
-        left_lines = []
-        if exam_badge:
-            left_lines.append((exam_badge, "STSong-Light", 10, 8))
-        left_lines.extend([
-            (f"第{room_no}考场", "STSong-Light", 10, 8),
-            (f"姓名：{record['name']}", "STSong-Light", 10, 6),
-            (f"{id_column}：{record['identifier']}", "STSong-Light", 9, 5.5),
-        ])
-        line_gap = 2.2
-        line_sizes = [fit_font_size(text, left_width, font, max_size, min_size) for text, font, max_size, min_size in left_lines]
-        line_heights = [size * 1.1 for size in line_sizes]
-        total_left_height = sum(line_heights) + line_gap * (len(line_heights) - 1)
-        left_top = content_center_y + total_left_height / 2
-        current_y = left_top
-        for (text, font, _, _), size, height in zip(left_lines, line_sizes, line_heights):
-            baseline = current_y - height * 0.82
-            pdf.setFont(font, size)
-            pdf.drawString(text_x, baseline, text)
-            current_y -= height + line_gap
-
-        seat_text = f"{seat_no:02d}"
-        seat_size = fit_font_size(seat_text, right_width, "Helvetica-Bold", 60, 36)
-        seat_y = content_center_y - seat_size * 0.34
-        pdf.setFont("Helvetica-Bold", seat_size)
-        pdf.drawCentredString(right_center_x, seat_y, seat_text)
-
-    if layout_mode == "stack_cut":
-        room_batches = math.ceil(num_rooms / labels_per_page)
-        for batch in range(room_batches):
-            start_room = batch * labels_per_page + 1
-            rooms_this_batch = min(num_rooms - batch * labels_per_page, labels_per_page)
-            for seat_no in range(1, num_seats + 1):
-                for idx in range(rooms_this_batch):
-                    draw_label(idx, start_room + idx, seat_no)
-                pdf.showPage()
-    else:
-        seat_pages = math.ceil(num_seats / labels_per_page)
-        for room_no in range(1, num_rooms + 1):
-            for page in range(seat_pages):
-                start_seat = page * labels_per_page + 1
-                seats_this_page = min(num_seats - page * labels_per_page, labels_per_page)
-                for idx in range(seats_this_page):
-                    draw_label(idx, room_no, start_seat + idx)
-                pdf.showPage()
-
+    for page in seat_label_pages(keys, cols * rows, layout_mode):
+        if exceptions_only and not any(layouts[k][2] for k in page):
+            continue
+        for i, (room, seat) in enumerate(page):
+            col, row = divmod(i, rows)
+            x, y = col * width, A4[1] - (row + 1) * height
+            if border_mode == "print":
+                pdf.setLineWidth(0.8)
+                pdf.rect(x + 2*mm, y + 2*mm, width - 4*mm, height - 4*mm)
+            margin = (6 if border_mode == "none" else 4) * mm
+            left, right = x + margin, x + width - margin
+            cy = y + height / 2
+            if roster:
+                info_width, lines, _ = layouts[(room, seat)]
+                divider = left + info_width + 2*mm
+                top = cy + sum(size * 1.2 for _, size in lines) / 2
+                for text, size in lines:
+                    pdf.setFont("STSong-Light", size)
+                    pdf.drawString(left, top - size * 0.95, text)
+                    top -= size * 1.2
+            else:
+                divider = x + width * 0.54
+                centered(f"第{room}考场", "STSong-Light", 22, left, divider - 2*mm, cy)
+            pdf.setLineWidth(0.6)
+            pdf.line(divider, cy - 8*mm, divider, cy + 8*mm)
+            centered(f"{seat:02d}", "Helvetica-Bold", 64, divider + 2*mm, right, cy)
+        pdf.showPage()
     pdf.save()
     output.seek(0)
     return output

@@ -48,7 +48,7 @@ try:
         merge_excel_sheets,
         PASS_SCORE,
         EXCLUDE_MAJORS,
-        validate_seat_label_roster,
+        prepare_seat_roster,
     )
 except ImportError:
     from app.tool_processors import (
@@ -65,7 +65,7 @@ except ImportError:
         merge_excel_sheets,
         PASS_SCORE,
         EXCLUDE_MAJORS,
-        validate_seat_label_roster,
+        prepare_seat_roster,
     )
 
 
@@ -4014,9 +4014,9 @@ async def tool_seat_labels(
     roster_file: UploadFile | None = File(None),
     num_rooms: int | None = Form(None),
     num_seats: int = Form(30),
-    cols: int = Form(3),
-    rows: int = Form(10),
-    font_size: int = Form(40),
+    confirm_underfilled: bool = Form(False),
+    confirm_small: bool = Form(False),
+    exceptions_only: bool = Form(False),
 ):
     check_admin_login(request)
     check_csrf(request)
@@ -4027,9 +4027,14 @@ async def tool_seat_labels(
         if content_mode == "roster":
             _ensure_filename(roster_file.filename if roster_file else None, (".xlsx", ".xls"), "名单")
             file_bytes = await roster_file.read()
-            roster_precheck = validate_seat_label_roster(file_bytes, id_column, num_seats)
+            roster_precheck = prepare_seat_roster(file_bytes, id_column, num_seats, exam_badge)
             if not roster_precheck["ok"]:
                 raise HTTPException(400, "名单预检未通过，请先修正错误")
+            issues = {item["type"] for item in roster_precheck["warnings"]}
+            if "非尾考场不满员" in issues and not confirm_underfilled:
+                raise HTTPException(400, "请先确认非尾考场不满员情况")
+            if "字号过小" in issues and not (confirm_small or exceptions_only):
+                raise HTTPException(400, "请先确认允许缩小超限字段字号")
         output = generate_seat_labels_pdf_v2(
             layout_mode=layout_mode,
             content_mode=content_mode,
@@ -4037,9 +4042,7 @@ async def tool_seat_labels(
             exam_badge=exam_badge,
             num_rooms=num_rooms,
             num_seats=num_seats,
-            cols=cols,
-            rows=rows,
-            font_size=font_size,
+            exceptions_only=exceptions_only,
             roster_precheck=roster_precheck,
             id_column=id_column.strip(),
         )
@@ -4069,6 +4072,7 @@ async def tool_seat_label_precheck(
     request: Request,
     id_column: str = Form(...),
     num_seats: int = Form(30),
+    exam_badge: str = Form(""),
     roster_file: UploadFile = File(...),
 ):
     check_admin_login(request)
@@ -4077,11 +4081,12 @@ async def tool_seat_label_precheck(
     rate_limit(f"tool_seat_label_precheck_{get_client_ip(request)}", max_requests=10, window=60)
     _ensure_filename(roster_file.filename, (".xlsx", ".xls"), "名单")
     try:
-        precheck = validate_seat_label_roster(await roster_file.read(), id_column, num_seats)
+        precheck = prepare_seat_roster(await roster_file.read(), id_column, num_seats, exam_badge)
     except Exception as e:
         raise HTTPException(400, f"名单预检失败：{str(e)}")
     safe_precheck = dict(precheck)
     safe_precheck.pop("records", None)
+    safe_precheck.pop("layouts", None)
     return safe_precheck
 
 
@@ -4090,6 +4095,7 @@ async def tool_seat_label_precheck_report(
     request: Request,
     id_column: str = Form(...),
     num_seats: int = Form(30),
+    exam_badge: str = Form(""),
     roster_file: UploadFile = File(...),
 ):
     check_admin_login(request)
@@ -4098,7 +4104,7 @@ async def tool_seat_label_precheck_report(
     rate_limit(f"tool_seat_label_report_{get_client_ip(request)}", max_requests=10, window=60)
     _ensure_filename(roster_file.filename, (".xlsx", ".xls"), "名单")
     try:
-        precheck = validate_seat_label_roster(await roster_file.read(), id_column, num_seats)
+        precheck = prepare_seat_roster(await roster_file.read(), id_column, num_seats, exam_badge)
         output = generate_seat_label_precheck_report(precheck)
     except Exception as e:
         raise HTTPException(400, f"生成预检报告失败：{str(e)}")
