@@ -33,13 +33,18 @@ import sqlite3
 import subprocess
 from pathlib import Path
 from openpyxl.styles import Alignment, Font
+from sqlalchemy import LargeBinary
+if __package__:
+    from .graduate_management import create_router as graduate_router
+else:
+    from graduate_management import create_router as graduate_router
+
 try:
     from tool_processors import (
         assign_invigilators,
         calculate_cet_pass_rates,
         create_invigilator_plan,
         clean_staff_roster,
-        extract_grade_from_filename,
         export_invigilator_final,
         generate_seat_label_precheck_report,
         generate_seat_labels_pdf,
@@ -56,7 +61,6 @@ except ImportError:
         calculate_cet_pass_rates,
         create_invigilator_plan,
         clean_staff_roster,
-        extract_grade_from_filename,
         export_invigilator_final,
         generate_seat_label_precheck_report,
         generate_seat_labels_pdf,
@@ -390,6 +394,17 @@ class GraduateRecord(Base):
     education_level = Column(String(50), nullable=True)
     college = Column(String(100), nullable=True)
     __table_args__ = (UniqueConstraint('batch_id', 'id_card', name='uq_graduate_record_batch_id_card'),)
+
+
+class GraduateHistory(Base):
+    __tablename__ = "graduate_history"
+    id = Column(Integer, primary_key=True)
+    grade = Column(String(50), nullable=False, index=True)
+    action = Column(String(30), nullable=False)
+    source = Column(Text)
+    counts = Column(Text, nullable=False)
+    backup = Column(LargeBinary)
+    created_at = Column(DateTime, default=now_beijing)
 
 
 class BuildingSupervisor(Base):
@@ -3055,27 +3070,6 @@ def _upsert_score(db: Session, batch_id: int, payload: dict):
     return True
 
 
-def _grade_from_upload_name(filename: str) -> str:
-    grade_name, _ = extract_grade_from_filename(filename)
-    return grade_name
-
-
-def _graduate_payload(row) -> dict:
-    def get_any(*names):
-        for name in names:
-            if name in row and pd.notna(row[name]):
-                return str(row[name]).strip()
-        return ""
-    return {
-        "id_card": get_any("身份证号码", "身份证号", "证件号码", "身份证"),
-        "student_no": get_any("学号", "学生学号", "Ks_xh", "ks_xh"),
-        "name": get_any("姓名", "学生姓名", "ks_xm"),
-        "major": get_any("专业"),
-        "education_level": get_any("培养层次", "层次", "学历层次"),
-        "college": get_any("学院", "院系", "学院名称"),
-    }
-
-
 def _selected_exam_levels(value: str | None) -> list[str]:
     raw = [item.strip() for item in (value or "cet4,cet6").split(",") if item.strip()]
     levels = [item for item in raw if item in LEVEL_LABELS]
@@ -3746,108 +3740,16 @@ async def cet_scores_import(
     }
 
 
-@app.post("/api/tools/graduates/precheck")
-async def graduates_precheck(
-    request: Request,
-    files: list[UploadFile] = File(...),
-    db: Session = Depends(get_db),
-):
+def authorize_graduates(request: Request):
     check_admin_login(request)
-    check_csrf(request)
+    if request.method != "GET":
+        check_csrf(request)
     check_tools_unlocked(request)
-    results = []
-    for file in files:
-        _ensure_filename(file.filename, (".xlsx", ".xls"), "毕业生届别")
-        try:
-            content = await file.read()
-            df = pd.read_excel(BytesIO(content))
-            grade_name = _grade_from_upload_name(file.filename or "")
-            existing = db.query(GraduateBatch).filter(GraduateBatch.grade_name == grade_name).first()
-            results.append({
-                "filename": file.filename,
-                "grade_name": grade_name,
-                "record_count": len(df),
-                "existing": bool(existing),
-                "existing_count": existing.record_count if existing else 0,
-                "status": "auto",
-            })
-        except Exception as e:
-            results.append({
-                "filename": file.filename,
-                "grade_name": "",
-                "record_count": 0,
-                "existing": False,
-                "status": "error",
-                "message": str(e),
-            })
-    return {"files": results}
 
 
-@app.post("/api/tools/graduates/import")
-async def graduates_import(
-    request: Request,
-    files: list[UploadFile] = File(...),
-    import_mode: str = Form("overwrite"),
-    db: Session = Depends(get_db),
-):
-    check_admin_login(request)
-    check_csrf(request)
-    check_tools_unlocked(request)
-    if import_mode not in ("overwrite", "merge"):
-        raise HTTPException(400, "导入方式无效")
-
-    imported = 0
-    skipped = 0
-    batches = []
-    for file in files:
-        _ensure_filename(file.filename, (".xlsx", ".xls"), "毕业生届别")
-        df = pd.read_excel(BytesIO(await file.read()))
-        grade_name = _grade_from_upload_name(file.filename or "")
-        if "身份证号码" not in df.columns and "身份证号" not in df.columns and "证件号码" not in df.columns:
-            raise HTTPException(400, f"{file.filename} 缺少身份证号码列")
-
-        batch = db.query(GraduateBatch).filter(GraduateBatch.grade_name == grade_name).first()
-        if not batch:
-            batch = GraduateBatch(grade_name=grade_name, source_filename=file.filename, record_count=0)
-            db.add(batch)
-            db.flush()
-        else:
-            batch.source_filename = file.filename
-            batch.upload_time = now_beijing()
-        if import_mode == "overwrite":
-            db.query(GraduateRecord).filter(GraduateRecord.batch_id == batch.id).delete(synchronize_session=False)
-
-        for _, row in df.iterrows():
-            payload = _graduate_payload(row)
-            if not payload["id_card"]:
-                skipped += 1
-                continue
-            record = db.query(GraduateRecord).filter(
-                GraduateRecord.batch_id == batch.id,
-                GraduateRecord.id_card == payload["id_card"],
-            ).first()
-            if not record:
-                record = GraduateRecord(batch_id=batch.id, id_card=payload["id_card"])
-                db.add(record)
-            record.student_no = payload["student_no"]
-            record.name = payload["name"]
-            record.major = payload["major"]
-            record.education_level = payload["education_level"]
-            record.college = payload["college"]
-            imported += 1
-
-        db.flush()
-        batch.record_count = db.query(func.count(GraduateRecord.id)).filter(GraduateRecord.batch_id == batch.id).scalar() or 0
-        batches.append(batch)
-    db.commit()
-
-    return {
-        "code": 0,
-        "msg": f"导入完成：成功 {imported} 条，跳过 {skipped} 条",
-        "imported": imported,
-        "skipped": skipped,
-        "batches": [{"id": b.id, "grade_name": b.grade_name, "record_count": b.record_count} for b in batches],
-    }
+app.include_router(graduate_router(
+    GraduateBatch, GraduateRecord, GraduateHistory, get_db, authorize_graduates, serializer, now_beijing
+))
 
 
 @app.get("/api/tools/cet-student-query")

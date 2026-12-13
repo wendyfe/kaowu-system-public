@@ -1255,30 +1255,74 @@
                         <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具页</button>
                     </div>
                     <div class="tool-card mb-3">
-                        <form id="graduateUploadForm">
-                            <div class="mb-3">
-                                <label class="form-label">毕业生届别 Excel</label>
-                                <input type="file" class="form-control" id="graduateFiles" name="files" accept=".xlsx,.xls" multiple required>
-                                <div class="form-text">系统按文件名识别届别，例如 2025届.xlsx；重复届别可覆盖或合并。</div>
-                            </div>
-                            <div class="mb-3">
-                                <label class="form-label">重复届别处理</label>
-                                <select class="form-select" name="import_mode" id="graduateImportMode" style="max-width:260px">
-                                    <option value="overwrite">覆盖已有届别</option>
-                                    <option value="merge">合并新增/更新记录</option>
-                                </select>
-                            </div>
-                            <div class="d-flex gap-2">
-                                <button type="button" class="btn btn-outline-primary" id="graduatePrecheckBtn">预检文件</button>
-                                <button type="submit" class="btn btn-custom" data-default-label="确认导入">确认导入</button>
+                        <div id="gradTotals" class="row row-cols-2 row-cols-md-4 g-3 mb-3"></div>
+                        <nav class="nav nav-pills gap-1" aria-label="毕业生管理" id="gradTabs">
+                            <button class="nav-link active" data-pane="gradBatches">届别管理</button>
+                            <button class="nav-link" data-pane="gradStudents">学生明细</button>
+                            <button class="nav-link" data-pane="gradImport">导入名单</button>
+                            <button class="nav-link" data-pane="gradHistory">变更记录</button>
+                        </nav>
+                    </div>
+                    <div id="gradMessage" role="status" hidden></div>
+                    <div id="gradBatches" class="tool-card" data-grad-panel>
+                        <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
+                            <h4 class="mb-0">毕业生届别</h4>
+                            <button class="btn btn-primary" id="gradUpload">导入名单</button>
+                        </div>
+                        <div id="gradList"></div>
+                    </div>
+                    <div id="gradStudents" class="tool-card" data-grad-panel hidden>
+                        <form id="gradFilters" class="row g-2 mb-3">
+                            <div class="col-6 col-lg-3"><select name="grade" aria-label="届别" class="form-select"></select></div>
+                            <div class="col-6 col-lg-3"><select name="education_level" aria-label="培养层次" class="form-select"></select></div>
+                            <div class="col-6 col-lg-3"><select name="college" aria-label="学院" class="form-select"></select></div>
+                            <div class="col-6 col-lg-3"><select name="major" aria-label="专业" class="form-select"></select></div>
+                            <div class="col-md"><input class="form-control" type="search" name="term" placeholder="姓名、学号或身份证号" aria-label="查找学生"></div>
+                            <div class="col-md-auto d-flex flex-wrap gap-2">
+                                <button class="btn btn-primary">查询</button>
+                                <button type="button" class="btn btn-outline-secondary" id="gradReset">重置</button>
+                                <button type="button" class="btn btn-outline-primary" id="gradAdd">新增学生</button>
+                                <button type="button" class="btn btn-outline-success" id="gradExport">导出筛选结果</button>
                             </div>
                         </form>
-                        <div id="graduatePrecheckResult" class="mt-3"></div>
+                        <div id="gradRows"></div>
+                        <div id="gradPaging" class="d-flex justify-content-end align-items-center gap-2"></div>
                     </div>
-                    <div class="tool-card">
-                        <h4>已上传毕业生届别</h4>
-                        <div id="graduateBatchList" class="table-responsive mt-3"></div>
+                    <div id="gradImport" data-grad-panel hidden>
+                        <div class="tool-card mb-3">
+                            <div class="d-flex align-items-center justify-content-between">
+                                <h4>导入毕业生名单</h4>
+                                <a href="/api/tools/graduates/template" download="毕业生名单模板.xlsx">下载模板</a>
+                            </div>
+                            <p class="text-muted small">读取每个文件的首个工作表，第一行为表头。身份证号码和学号请使用文本格式。同一届的多个文件将合并预检。</p>
+                            <input type="file" id="gradFiles" class="form-control mb-3" accept=".xlsx,.xls" multiple aria-label="选择毕业生名单">
+                            <div id="gradMappings"></div>
+                            <label for="gradMode" class="form-label">已有名单如何处理</label>
+                            <select id="gradMode" class="form-select mb-2">
+                                <option value="add">仅新增学生，已有记录保持原样</option>
+                                <option value="merge">新增并更新已有学生，空白字段保留原值</option>
+                                <option value="overwrite">整届替换，移除文件中没有的学生，空白字段也会覆盖</option>
+                            </select>
+                            <p class="small text-muted">按同届身份证号码匹配。变更名单可能影响后续累计通过率，不会改写四六级成绩。</p>
+                            <button id="gradCheck" class="btn btn-primary" disabled>预检并查看变更</button>
+                        </div>
+                        <div class="tool-card" id="gradReview" hidden></div>
                     </div>
+                    <div id="gradHistory" data-grad-panel class="tool-card" hidden>
+                        <h4>变更记录</h4>
+                        <p class="text-muted small">显示新版启用后最近 100 次变更。每届仅保留上一次变更前的名单用于恢复，删除后也可恢复。恢复前会再次核对人数。</p>
+                        <div id="gradLog"></div>
+                    </div>
+                    <dialog id="gradEditor" class="border-0 rounded shadow p-4" style="width:min(94vw,600px)" aria-labelledby="gradTitle">
+                        <form id="gradEditForm">
+                            <h5 id="gradTitle"></h5>
+                            <div class="row g-3 mb-3" id="gradInputs"></div>
+                            <div class="d-flex justify-content-end gap-2">
+                                <button type="button" id="gradCancel" class="btn btn-outline-secondary">取消</button>
+                                <button class="btn btn-primary">核对变更</button>
+                            </div>
+                        </form>
+                    </dialog>
                 </div>
 
                 <div id="toolStudentScorePage" class="tool-detail d-none">
@@ -2817,9 +2861,10 @@
             document.querySelectorAll('.tool-detail').forEach(page => {
                 page.classList.toggle('d-none', page.id !== pageId);
             });
-            if (['toolCetScoresPage', 'toolGraduatesPage', 'toolStudentScorePage', 'toolCetSingleExamPage'].includes(pageId)) {
+            if (['toolCetScoresPage', 'toolStudentScorePage', 'toolCetSingleExamPage'].includes(pageId)) {
                 loadCetDataOverview();
             }
+            if (pageId === 'toolGraduatesPage') graduateManager.open();
             if (pageId === 'toolCetPage') {
                 loadPassRateOptions();
             }
@@ -2900,7 +2945,6 @@
                 }
                 const data = await res.json();
                 renderScoreBatchList(data.score_batches || []);
-                renderGraduateBatchList(data.graduate_batches || []);
                 populateSingleExamBatches(data.score_batches || []);
             } catch (err) {
                 console.error('加载四六级数据概览失败', err);
@@ -2981,24 +3025,6 @@
             const button = event.target.closest('.cet-batch-export');
             if (button) downloadCetBatch(button.dataset.batchId, button);
         });
-
-        function renderGraduateBatchList(list) {
-            const el = document.getElementById('graduateBatchList');
-            if (!el) return;
-            if (!list.length) {
-                el.innerHTML = '<div class="text-muted py-3">暂无毕业生届别</div>';
-                return;
-            }
-            el.innerHTML = `<table class="table table-sm table-hover align-middle">
-                <thead><tr><th>届别</th><th>人数</th><th>来源文件</th><th>上传时间</th></tr></thead>
-                <tbody>${list.map(item => `<tr>
-                    <td>${escapeHtml(item.grade_name)}</td>
-                    <td>${item.record_count}</td>
-                    <td class="text-muted small">${escapeHtml(item.source_filename || '')}</td>
-                    <td class="text-muted small">${escapeHtml(item.upload_time || '')}</td>
-                </tr>`).join('')}</tbody>
-            </table>`;
-        }
 
         let passRateDefaultExcludedMajors = [];
 
@@ -3383,79 +3409,6 @@
                 }
                 showToast(body.msg || '导入完成', 'success');
                 document.getElementById('cetScorePrecheckResult').innerHTML = '';
-                loadCetDataOverview();
-            } catch (err) {
-                showToast('导入失败，请重试', 'danger');
-            } finally {
-                button.disabled = false;
-                button.textContent = defaultLabel;
-            }
-        });
-
-        function renderGraduatePrecheck(data) {
-            const el = document.getElementById('graduatePrecheckResult');
-            if (!el) return;
-            const files = data.files || [];
-            el.innerHTML = `<div class="table-responsive"><table class="table table-sm table-hover align-middle">
-                <thead><tr><th>文件</th><th>识别届别</th><th>行数</th><th>状态</th><th>库内已有</th></tr></thead>
-                <tbody>${files.map(file => `<tr>
-                    <td>${escapeHtml(file.filename || '')}</td>
-                    <td>${escapeHtml(file.grade_name || '-')}</td>
-                    <td>${file.record_count || 0}</td>
-                    <td>${escapeHtml(file.status === 'error' ? (file.message || '错误') : (file.existing ? '已上传过' : '新届别'))}</td>
-                    <td>${file.existing_count || 0}</td>
-                </tr>`).join('')}</tbody>
-            </table></div>`;
-        }
-
-        document.getElementById('graduatePrecheckBtn')?.addEventListener('click', async () => {
-            const form = document.getElementById('graduateUploadForm');
-            if (!document.getElementById('graduateFiles').files.length) {
-                showToast('请选择毕业生 Excel 文件', 'warning');
-                return;
-            }
-            try {
-                const res = await fetch('/api/tools/graduates/precheck', {
-                    method: 'POST',
-                    body: new FormData(form),
-                    headers: { 'X-CSRF-Token': getCsrf() }
-                });
-                if (!res.ok) {
-                    handleToolAuthError(res);
-                    const err = await res.json();
-                    showToast(err.detail || '预检失败', 'danger');
-                    return;
-                }
-                renderGraduatePrecheck(await res.json());
-            } catch (err) {
-                showToast('预检失败，请重试', 'danger');
-            }
-        });
-
-        document.getElementById('graduateUploadForm')?.addEventListener('submit', async e => {
-            e.preventDefault();
-            if (!document.getElementById('graduateFiles').files.length) {
-                showToast('请选择毕业生 Excel 文件', 'warning');
-                return;
-            }
-            const button = e.target.querySelector('button[type="submit"]');
-            const defaultLabel = button.dataset.defaultLabel || button.textContent;
-            button.disabled = true;
-            button.textContent = '导入中...';
-            try {
-                const res = await fetch('/api/tools/graduates/import', {
-                    method: 'POST',
-                    body: new FormData(e.target),
-                    headers: { 'X-CSRF-Token': getCsrf() }
-                });
-                const body = await res.json();
-                if (!res.ok) {
-                    handleToolAuthError(res);
-                    showToast(body.detail || '导入失败', 'danger');
-                    return;
-                }
-                showToast(body.msg || '导入完成', 'success');
-                document.getElementById('graduatePrecheckResult').innerHTML = '';
                 loadCetDataOverview();
             } catch (err) {
                 showToast('导入失败，请重试', 'danger');
@@ -5759,5 +5712,6 @@ document.getElementById('initRecoveryBtn')?.addEventListener('click', async () =
     }
 });
     </script>
+    <script src="/static/graduates.js?v=1"></script>
 </body>
 </html>
