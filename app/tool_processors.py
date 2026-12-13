@@ -891,7 +891,7 @@ def generate_seat_labels_pdf_v2(
     layout_mode: str, content_mode: str, border_mode: str = "print",
     exam_badge: str = "", num_rooms: int | None = None, num_seats: int = 30,
     roster_precheck: dict | None = None, id_column: str | None = None,
-    exceptions_only: bool = False,
+    exceptions_only: bool = False, stack_numbers: bool = True, stack_guide: bool = False,
 ) -> BytesIO:
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import mm
@@ -928,18 +928,37 @@ def generate_seat_labels_pdf_v2(
         pdf.setFont(font, size)
         pdf.drawCentredString((left + right) / 2, center_y - size * 0.34, text)
 
+    def cell(index):
+        col, row = divmod(index, rows)
+        x, y = col * width, A4[1] - (row + 1) * height
+        if border_mode == "print":
+            pdf.setLineWidth(0.8)
+            pdf.rect(x + 2*mm, y + 2*mm, width - 4*mm, height - 4*mm)
+        margin = (6 if border_mode == "none" else 4) * mm
+        return x + margin, x + width - margin, y + height / 2
+
+    stack = layout_mode == "stack_cut"
+    numbered = stack and stack_numbers
+    depth = math.ceil(len(keys) / (cols * rows))
+    # Count only occupied positions. The guide never contributes to stack depth.
+    stacks = math.ceil(len(keys) / depth)
+    if stack and stack_guide and not exceptions_only:
+        for i in range(stacks):
+            left, right, cy = cell(i)
+            start = i * depth
+            end = min(start + depth, len(keys))
+            r1, s1 = keys[start]
+            r2, s2 = keys[end - 1]
+            centered(f"第 {i+1:02d} 叠 / 共 {stacks} 叠", "STSong-Light", 21, left, right, cy + 5*mm)
+            centered(f"{r1}-{s1:02d} 至 {r2}-{s2:02d}", "STSong-Light", 13, left, right, cy - 2*mm)
+            centered(f"共 {end-start} 张桌贴", "STSong-Light", 10, left, right, cy - 7*mm)
+        pdf.showPage()
+
     for page in seat_label_pages(keys, cols * rows, layout_mode):
         if exceptions_only and not any(layouts[k][2] for k in page):
             continue
         for i, (room, seat) in enumerate(page):
-            col, row = divmod(i, rows)
-            x, y = col * width, A4[1] - (row + 1) * height
-            if border_mode == "print":
-                pdf.setLineWidth(0.8)
-                pdf.rect(x + 2*mm, y + 2*mm, width - 4*mm, height - 4*mm)
-            margin = (6 if border_mode == "none" else 4) * mm
-            left, right = x + margin, x + width - margin
-            cy = y + height / 2
+            left, right, cy = cell(i)
             if roster:
                 info_width, lines, _ = layouts[(room, seat)]
                 divider = left + info_width + 2*mm
@@ -949,11 +968,18 @@ def generate_seat_labels_pdf_v2(
                     pdf.drawString(left, top - size * 0.95, text)
                     top -= size * 1.2
             else:
-                divider = x + width * 0.54
+                divider = (left + right) / 2 + width * 0.04
                 centered(f"第{room}考场", "STSong-Light", 22, left, divider - 2*mm, cy)
             pdf.setLineWidth(0.6)
             pdf.line(divider, cy - 8*mm, divider, cy + 8*mm)
-            centered(f"{seat:02d}", "Helvetica-Bold", 64, divider + 2*mm, right, cy)
+            if numbered:
+                pdf.saveState()
+                pdf.setFillGray(0.42)
+                pdf.setFont("Helvetica", 8)
+                pdf.drawRightString(right, cy - 8.5*mm, f"{i+1:02d}/{stacks:02d}")
+                pdf.restoreState()
+            centered(f"{seat:02d}", "Helvetica-Bold", 54 if numbered else 64,
+                     divider + 2*mm, right, cy + (1.6*mm if numbered else 0))
         pdf.showPage()
     pdf.save()
     output.seek(0)

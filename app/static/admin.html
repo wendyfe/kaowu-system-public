@@ -981,6 +981,17 @@
                                     </label>
                                 </div>
                             </div>
+                            <fieldset id="seatStackOptions" class="mb-3">
+                                <legend class="fs-6">裁切辅助</legend>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="stackNumbers" name="stack_numbers" checked>
+                                    <label class="form-check-label" for="stackNumbers">桌贴右下角显示收叠序号（如 03/30）</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="stackGuide" name="stack_guide">
+                                    <label class="form-check-label" for="stackGuide">生成裁切引导页（额外 1 页，置于最上方一起裁切）</label>
+                                </div>
+                            </fieldset>
                             <div class="mb-3">
                                 <label class="form-label">边框</label>
                                 <div class="btn-group tool-mode-group w-100" role="group">
@@ -3935,6 +3946,8 @@
             const roster = seatIsRosterMode();
             const capacity = roster ? 20 : 30;
             const stack = seatFields.layout_mode.value === 'stack_cut';
+            document.getElementById('seatStackOptions').hidden = !stack;
+            const guide = stack && seatFields.stack_guide.checked;
             const standard = seatFields.num_seats.valueAsNumber;
             const rooms = roster ? seatCheck?.summary.room_count : seatFields.num_rooms.valueAsNumber;
             const count = roster ? seatCheck?.summary.student_count : rooms * standard;
@@ -3959,7 +3972,9 @@
                 ? seatCheck.stats.reduce((sum, room) => sum + Math.ceil(room.count / capacity), 0)
                 : rooms * Math.ceil(standard / capacity);
             const slots = pages * capacity;
-            estimate.textContent = `预计打印 ${pages} 页 · ${rooms} 个考场 · ${count} 张桌贴 · 每页 ${capacity} 格 · 空白 ${slots-count} 格 · 利用率 ${(count/slots*100).toFixed(2)}%`;
+            const breakdown = guide ? `（桌贴 ${pages} 页 + 引导页 1 页）` : '';
+            const piles = stack ? ` · 裁切后 ${Math.ceil(count / pages)} 叠` : '';
+            estimate.textContent = `预计打印 ${pages + Number(guide)} 页${breakdown}${piles} · ${rooms} 个考场 · ${count} 张桌贴 · 每页 ${capacity} 格 · 空白 ${slots-count} 格 · 桌贴页利用率 ${(count/slots*100).toFixed(2)}%`;
         }
 
         function showSeatDialog(title, messages, actions, blob) {
@@ -4002,6 +4017,9 @@
             if (seatBusy || !seatForm.reportValidity() || (seatIsRosterMode() && !seatCheck?.ok)) return;
             const revision = seatRevision;
             const data = new FormData(seatForm);
+            for (const name of ['stack_numbers', 'stack_guide']) {
+                data.set(name, String(seatFields.layout_mode.value === 'stack_cut' && seatFields[name].checked));
+            }
             const warnings = seatCheck?.warnings || [];
             const underfilled = warnings.filter(w => w.type === '非尾考场不满员');
             const small = warnings.filter(w => w.type === '字号过小');

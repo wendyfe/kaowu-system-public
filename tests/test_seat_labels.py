@@ -65,3 +65,36 @@ class SeatLabelsTest(unittest.TestCase):
         pdf = generate_seat_labels_pdf_v2("stack_cut", "roster", roster_precheck=check,
                                           id_column="学号", exceptions_only=True)
         self.assertEqual(pages(pdf), 1)
+
+    def test_stack_guide_and_numbers(self):
+        from unittest.mock import patch
+        from reportlab.pdfgen.canvas import Canvas
+
+        with patch.object(Canvas, "drawRightString") as marker:
+            pdf = generate_seat_labels_pdf_v2("stack_cut", "numbers", num_rooms=8,
+                                              num_seats=40, stack_guide=True)
+            self.assertEqual(pages(pdf), 12)
+            marks = [call.args[-1] for call in marker.call_args_list]
+            self.assertEqual(marks.count("01/30"), 11)
+            self.assertEqual(marks.count("30/30"), 1)
+            self.assertEqual(len(marks), 320)
+            marker.reset_mock()
+            pdf = generate_seat_labels_pdf_v2("room_page", "numbers", num_rooms=1,
+                                              num_seats=31, stack_guide=True)
+            self.assertEqual(pages(pdf), 2)
+            marker.assert_not_called()
+
+    def test_guide_without_numbers(self):
+        from unittest.mock import patch
+        from reportlab.pdfgen.canvas import Canvas
+
+        check = prepare_seat_roster(roster_bytes([21]), "学号", 40)
+        with patch.object(Canvas, "drawRightString") as marker, patch.object(Canvas, "drawCentredString") as text:
+            pdf = generate_seat_labels_pdf_v2("stack_cut", "roster", "none", roster_precheck=check,
+                                              id_column="学号", stack_numbers=False, stack_guide=True)
+            self.assertEqual(pages(pdf), 3)
+            marker.assert_not_called()
+            labels = [call.args[-1] for call in text.call_args_list]
+            self.assertIn("第 11 叠 / 共 11 叠", labels)
+            self.assertIn("1-21 至 1-21", labels)
+            self.assertIn("共 1 张桌贴", labels)
