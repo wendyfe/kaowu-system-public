@@ -16,7 +16,7 @@ from urllib.parse import quote, urlparse
 from zoneinfo import ZoneInfo
 from contextlib import contextmanager
 from uuid import uuid4
-from itsdangerous import URLSafeTimedSerializer
+from itsdangerous import BadData, URLSafeTimedSerializer
 import smtplib
 from email.mime.text import MIMEText
 from email.header import Header
@@ -970,14 +970,18 @@ def send_verify_email(to_email: str, code: str):
 # ==================== 登录验证 ====================
 def check_admin_login(request: Request):
     session = request.cookies.get("kaowu_admin")
-    if not session:
-        raise HTTPException(status_code=307, detail="请先登录", headers={"Location": "/admin/login"})
-    try:
-        data = serializer.loads(session, max_age=3600)
-        if data != ADMIN_USERNAME:
-            raise HTTPException(status_code=307, detail="登录失效", headers={"Location": "/admin/login"})
-    except:
-        raise HTTPException(status_code=307, detail="登录失效", headers={"Location": "/admin/login"})
+    if session:
+        try:
+            if serializer.loads(session, max_age=3600) == ADMIN_USERNAME:
+                return
+        except BadData:
+            pass
+
+    # A 307 would replay the original POST (including uploaded files) at the GET-only login page.
+    if request.method not in ("GET", "HEAD"):
+        raise HTTPException(status_code=401, detail="管理员登录已失效，请重新登录后重试")
+    raise HTTPException(status_code=307, detail="请先登录", headers={"Location": "/admin/login"})
+
 
 def check_csrf(request: Request):
     csrf_token = request.cookies.get("kaowu_csrf")

@@ -1044,6 +1044,9 @@
                                 <div id="seatPrecheckResult" class="tool-precheck-box mt-3 d-none"></div>
                             </div>
 
+                            <div id="seatLoginNotice" class="alert alert-warning mt-3" role="alert" hidden>
+                                管理员登录已失效。<a href="/admin/login" target="_blank" rel="noopener" class="alert-link">在新标签页重新登录</a>，再回到本页重试。若工具已锁定，请在新标签页解锁工具。
+                            </div>
                             <div class="bg-light border rounded p-3 my-3" aria-live="polite">
                                 <div class="fw-semibold" id="seatEstimate"></div>
                                 <div class="small text-muted mt-1" id="seatSpec"></div>
@@ -4013,6 +4016,17 @@
             }, {once: true}));
         }
 
+        async function postSeatLabels(url, data) {
+            const response = await fetch(url, {
+                method: 'POST', body: data, headers: {'X-CSRF-Token': getCsrf()}
+            });
+            document.getElementById('seatLoginNotice').hidden = response.status !== 401;
+            if (response.status === 403 && (await response.clone().json()).detail?.includes('PIN')) {
+                showToolLock();
+            }
+            return response;
+        }
+
         async function outputSeatLabels(action) {
             if (seatBusy || !seatForm.reportValidity() || (seatIsRosterMode() && !seatCheck?.ok)) return;
             const revision = seatRevision;
@@ -4041,9 +4055,7 @@
                     else return;
                 }
                 if (action === 'exceptions') data.set('exceptions_only', 'true');
-                const response = await fetch('/api/tools/seat-labels', {
-                    method: 'POST', body: data, headers: {'X-CSRF-Token': getCsrf()}
-                });
+                const response = await postSeatLabels('/api/tools/seat-labels', data);
                 if (!response.ok) {
                     const err = await response.json();
                     throw new Error(typeof err.detail === 'string' ? err.detail : '生成失败，请检查输入');
@@ -4140,11 +4152,7 @@
             const data = new FormData();
             data.append('roster_file', fileInput.files[0]);
             try {
-                const res = await fetch('/api/tools/seat-labels/columns', {
-                    method: 'POST',
-                    body: data,
-                    headers: { 'X-CSRF-Token': getCsrf() }
-                });
+                const res = await postSeatLabels('/api/tools/seat-labels/columns', data);
                 if (!res.ok) {
                     const err = await res.json();
                     showToast(err.detail || '读取表头失败', 'danger');
@@ -4191,11 +4199,7 @@
             data.append('num_seats', seatFields.num_seats.value);
             data.append('exam_badge', seatFields.exam_badge.value);
             try {
-                const res = await fetch('/api/tools/seat-labels/precheck', {
-                    method: 'POST',
-                    body: data,
-                    headers: { 'X-CSRF-Token': getCsrf() }
-                });
+                const res = await postSeatLabels('/api/tools/seat-labels/precheck', data);
                 const body = await res.json();
                 if (!res.ok) {
                     showToast(body.detail || '预检失败', 'danger');
@@ -4230,11 +4234,7 @@
             data.append('num_seats', seatFields.num_seats.value);
             data.append('exam_badge', seatFields.exam_badge.value);
             try {
-                const res = await fetch('/api/tools/seat-labels/precheck-report', {
-                    method: 'POST',
-                    body: data,
-                    headers: { 'X-CSRF-Token': getCsrf() }
-                });
+                const res = await postSeatLabels('/api/tools/seat-labels/precheck-report', data);
                 if (!res.ok) {
                     const err = await res.json();
                     showToast(err.detail || '下载报告失败', 'danger');
