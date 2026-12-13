@@ -4021,8 +4021,8 @@ async def tool_seat_labels(
     confirm_underfilled: bool = Form(False),
     confirm_small: bool = Form(False),
     exceptions_only: bool = Form(False),
-    stack_numbers: bool = Form(True),
-    stack_guide: bool = Form(False),
+    stack_numbers: bool = Form(False),
+    stack_guide: bool = Form(True),
 ):
     check_admin_login(request)
     check_csrf(request)

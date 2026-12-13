@@ -891,7 +891,7 @@ def generate_seat_labels_pdf_v2(
     layout_mode: str, content_mode: str, border_mode: str = "print",
     exam_badge: str = "", num_rooms: int | None = None, num_seats: int = 30,
     roster_precheck: dict | None = None, id_column: str | None = None,
-    exceptions_only: bool = False, stack_numbers: bool = True, stack_guide: bool = False,
+    exceptions_only: bool = False, stack_numbers: bool = False, stack_guide: bool = True,
 ) -> BytesIO:
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import mm
