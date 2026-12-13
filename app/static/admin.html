@@ -1185,6 +1185,66 @@
                         <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具页</button>
                     </div>
                     <div class="tool-card mb-3">
+                        <div class="row row-cols-2 row-cols-md-4 g-3 mb-3" id="cetTotals"></div>
+                        <nav class="nav nav-pills gap-1" id="cetTabs" aria-label="四六级成绩管理">
+                            <button class="nav-link active" data-panel="cetBatches">批次管理</button>
+                            <button class="nav-link" data-panel="cetDetails">成绩明细</button>
+                            <button class="nav-link" data-panel="cetImport">导入成绩</button>
+                            <button class="nav-link" data-panel="cetHistory">变更记录</button>
+                        </nav>
+                    </div>
+                    <div id="cetNotice" role="status" hidden></div>
+                    <section class="tool-card" id="cetBatches" data-cet-panel>
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                            <h4 class="mb-0">考试批次</h4>
+                            <button class="btn btn-primary" id="cetStartImport">导入 DBF</button>
+                        </div>
+                        <div class="row g-2 mb-3" id="cetBatchFilters">
+                            <div class="col-6 col-md-3"><select class="form-select" name="exam_year" aria-label="考试年份"></select></div>
+                            <div class="col-6 col-md-3"><select class="form-select" name="exam_term" aria-label="考试学期"></select></div>
+                            <div class="col-6 col-md-3"><select class="form-select" name="exam_level" aria-label="考试级别"></select></div>
+                            <div class="col-6 col-md-3"><select class="form-select" name="batch_variant" aria-label="批次类型"></select></div>
+                        </div>
+                        <p class="text-muted small">本页通过比例按全部记录计算。单次考试统计按有总分的人数计算。</p>
+                        <div id="cetScoreBatchList"></div>
+                    </section>
+                    <section class="tool-card" id="cetDetails" data-cet-panel hidden>
+                        <form id="cetDetailFilters">
+                            <div class="row g-2 mb-2">
+                                <div class="col-md-5"><select name="batch_id" aria-label="成绩批次" class="form-select" required></select></div>
+                                <div class="col-md-3"><select name="college" aria-label="学院" class="form-select"></select></div>
+                                <div class="col-md-4"><input type="search" class="form-control" name="term" placeholder="姓名、学号、身份证号或准考证号" aria-label="搜索学生"></div>
+                                <div class="col-6 col-md-3"><select name="status" class="form-select" aria-label="通过情况">
+                                    <option value="">全部成绩</option><option value="passed">通过</option><option value="failed">未通过</option><option value="missing">无有效总分</option>
+                                </select></div>
+                                <div class="col-6 col-md-3"><select name="sort" class="form-select" aria-label="排序">
+                                    <option value="ticket">准考证号顺序</option><option value="student">学号顺序</option><option value="high">总分从高到低</option><option value="low">总分从低到高</option>
+                                </select></div>
+                                <div class="col-md-3"><div class="input-group"><input type="number" name="min" class="form-control" step="any" aria-label="最低分" placeholder="最低分"><span class="input-group-text">至</span><input type="number" name="max" step="any" class="form-control" aria-label="最高分" placeholder="最高分"></div></div>
+                                <div class="col-md-3 d-flex gap-2"><button class="btn btn-primary">查询</button><button type="button" class="btn btn-outline-secondary" id="cetClear">重置</button></div>
+                            </div>
+                        </form>
+                        <div class="d-flex justify-content-between align-items-center gap-2 my-3">
+                            <span id="cetCount" class="text-muted small"></span>
+                            <button class="btn btn-outline-success btn-sm" id="cetFilteredExport">导出筛选结果</button>
+                        </div>
+                        <div id="cetRows"></div>
+                        <div class="d-flex align-items-center gap-2 justify-content-end" id="cetPager"></div>
+                    </section>
+                    <section class="tool-card" id="cetHistory" data-cet-panel hidden>
+                        <h4>变更记录</h4>
+                        <p class="text-muted small">显示新版启用后最近 100 次操作。每个批次保留最近一次操作前的完整数据，删除后也可恢复。</p>
+                        <div id="cetLog"></div>
+                    </section>
+                    <dialog id="cetEditor" class="border-0 rounded shadow p-4" style="width:min(94vw,560px)" aria-labelledby="cetEditTitle">
+                        <form id="cetEditForm">
+                            <h5 id="cetEditTitle"></h5>
+                            <p class="small text-muted" id="cetEditHint"></p>
+                            <div id="cetInputs" class="row g-3 mb-3"></div>
+                            <div class="d-flex gap-2 justify-content-end"><button type="button" class="btn btn-outline-secondary" id="cetCancel">取消</button><button class="btn btn-primary">核对变更</button></div>
+                        </form>
+                    </dialog>
+                    <div class="tool-card" id="cetImport" data-cet-panel hidden>
                         <form id="cetScoreUploadForm">
                             <div class="mb-3">
                                 <label class="form-label">成绩 DBF 文件</label>
@@ -1204,8 +1264,9 @@
                                 <div class="col-md-4">
                                     <label class="form-label">重复批次处理</label>
                                     <select class="form-select" name="import_mode" id="cetImportMode">
-                                        <option value="overwrite">覆盖已有批次</option>
-                                        <option value="merge">合并新增/更新记录</option>
+                                        <option value="add">仅新增，保留已有成绩</option>
+                                        <option value="merge">新增并更新，空白保留原值</option>
+                                        <option value="overwrite">整批替换，移除文件外记录</option>
                                     </select>
                                 </div>
                             </div>
@@ -1233,19 +1294,15 @@
                                 </div>
                                 <div class="col-md-3">
                                     <label class="form-label">显示名</label>
-                                    <input type="text" class="form-control" name="manual_batch_name" id="cetManualBatchName" placeholder="可选">
+                                    <input type="text" class="form-control" name="manual_batch_name" id="cetManualBatchName" maxlength="100" placeholder="仅新建单一批次时生效">
                                 </div>
                             </div>
                             <div class="d-flex gap-2 mt-3">
                                 <button type="button" class="btn btn-outline-primary" id="cetScorePrecheckBtn">预检文件</button>
-                                <button type="submit" class="btn btn-custom" data-default-label="确认导入">确认导入</button>
+                                <button type="submit" class="btn btn-custom" id="cetCommit" disabled>确认导入</button>
                             </div>
                         </form>
                         <div id="cetScorePrecheckResult" class="mt-3"></div>
-                    </div>
-                    <div class="tool-card">
-                        <h4>已上传成绩批次</h4>
-                        <div id="cetScoreBatchList" class="table-responsive mt-3"></div>
                     </div>
                 </div>
 
@@ -2861,7 +2918,8 @@
             document.querySelectorAll('.tool-detail').forEach(page => {
                 page.classList.toggle('d-none', page.id !== pageId);
             });
-            if (['toolCetScoresPage', 'toolStudentScorePage', 'toolCetSingleExamPage'].includes(pageId)) {
+            if (pageId === 'toolCetScoresPage') cetManager.open();
+            if (['toolStudentScorePage', 'toolCetSingleExamPage'].includes(pageId)) {
                 loadCetDataOverview();
             }
             if (pageId === 'toolGraduatesPage') graduateManager.open();
@@ -2944,34 +3002,10 @@
                     return;
                 }
                 const data = await res.json();
-                renderScoreBatchList(data.score_batches || []);
                 populateSingleExamBatches(data.score_batches || []);
             } catch (err) {
                 console.error('加载四六级数据概览失败', err);
             }
-        }
-
-        function renderScoreBatchList(list) {
-            const el = document.getElementById('cetScoreBatchList');
-            if (!el) return;
-            if (!list.length) {
-                el.innerHTML = '<div class="text-muted py-3">暂无成绩批次</div>';
-                return;
-            }
-            el.innerHTML = `<table class="table table-sm table-hover align-middle">
-                <thead><tr><th>批次</th><th>级别</th><th>类型</th><th>记录数</th><th>通过人数</th><th>通过比例</th><th>来源文件</th><th>上传时间</th><th>操作</th></tr></thead>
-                <tbody>${list.map(item => `<tr>
-                    <td>${escapeHtml(item.batch_name)}</td>
-                    <td>${escapeHtml(item.exam_level_label)}</td>
-                    <td>${escapeHtml(item.batch_variant_label)}</td>
-                    <td>${item.record_count}</td>
-                    <td>${item.pass_count ?? 0}</td>
-                    <td>${item.pass_rate ?? 0}%</td>
-                    <td class="text-muted small">${escapeHtml(item.source_filenames || '')}</td>
-                    <td class="text-muted small">${escapeHtml(item.upload_time || '')}</td>
-                    <td><button type="button" class="btn btn-outline-primary btn-sm cet-batch-export" data-batch-id="${item.id}">导出成绩</button></td>
-                </tr>`).join('')}</tbody>
-            </table>`;
         }
 
         function populateSingleExamBatches(list) {
@@ -3020,11 +3054,6 @@
                 button.textContent = defaultLabel;
             }
         }
-
-        document.getElementById('cetScoreBatchList')?.addEventListener('click', event => {
-            const button = event.target.closest('.cet-batch-export');
-            if (button) downloadCetBatch(button.dataset.batchId, button);
-        });
 
         let passRateDefaultExcludedMajors = [];
 
@@ -3250,6 +3279,7 @@
                     <h4 class="mb-0">${escapeHtml(stats.batch?.batch_name || '')}</h4>
                     <span class="text-muted small">${escapeHtml(stats.batch?.exam_level || '')} · ${escapeHtml(stats.batch?.batch_variant || '')}</span>
                 </div>
+                <p class="small text-muted">通过率按有效成绩人数计算，不含总分为空的记录。</p>
                 ${singleExamStatsTable('总体汇总', [overall], [])}
                 ${singleExamStatsTable('学院通过率', stats.college_stats || [], ['考生学院'])}
                 ${singleExamStatsTable('年级通过率', stats.grade_stats || [], ['入学年级'])}
@@ -3312,109 +3342,6 @@
                 URL.revokeObjectURL(url);
             } catch (err) {
                 showToast('导出失败，请重试', 'danger');
-            }
-        });
-
-        function makeCetScoreFormData(includeImportMode) {
-            const files = document.getElementById('cetScoreFiles').files;
-            if (!files.length) {
-                showToast('请选择 DBF 文件', 'warning');
-                return null;
-            }
-            const data = new FormData();
-            Array.from(files).forEach(file => data.append('files', file));
-            data.append('batch_variant', document.getElementById('cetBatchVariant').value);
-            if (includeImportMode) {
-                data.append('import_mode', document.getElementById('cetImportMode').value);
-                const year = document.getElementById('cetManualYear').value.trim();
-                const term = document.getElementById('cetManualTerm').value;
-                const level = document.getElementById('cetManualLevel').value;
-                const name = document.getElementById('cetManualBatchName').value.trim();
-                if (year) data.append('manual_year', year);
-                if (term) data.append('manual_term', term);
-                if (level) data.append('manual_level', level);
-                if (name) data.append('manual_batch_name', name);
-            }
-            return data;
-        }
-
-        function renderCetPrecheck(data) {
-            const el = document.getElementById('cetScorePrecheckResult');
-            if (!el) return;
-            const files = data.files || [];
-            if (!files.length) {
-                el.innerHTML = '<div class="text-muted">未识别到文件</div>';
-                return;
-            }
-            el.innerHTML = files.map(file => {
-                const rows = (file.groups || []).map(group => {
-                    const status = group.status === 'failed' ? '需要手动确认' : (group.existing ? '已上传过' : '新批次');
-                    return `<tr>
-                        <td>${escapeHtml(group.batch_name)}</td>
-                        <td>${group.count || 0}</td>
-                        <td>${escapeHtml(status)}</td>
-                        <td>${group.existing_count || 0}</td>
-                    </tr>`;
-                }).join('');
-                return `<div class="border rounded p-3 mb-2">
-                    <div class="fw-bold mb-2">${escapeHtml(file.filename || '')} <span class="text-muted small">共 ${file.record_count || 0} 条</span></div>
-                    <div class="table-responsive"><table class="table table-sm mb-0">
-                        <thead><tr><th>识别批次</th><th>记录数</th><th>状态</th><th>库内已有</th></tr></thead>
-                        <tbody>${rows || '<tr><td colspan="4" class="text-muted">未识别到批次</td></tr>'}</tbody>
-                    </table></div>
-                </div>`;
-            }).join('');
-        }
-
-        document.getElementById('cetScorePrecheckBtn')?.addEventListener('click', async () => {
-            const data = makeCetScoreFormData(false);
-            if (!data) return;
-            try {
-                const res = await fetch('/api/tools/cet-scores/precheck', {
-                    method: 'POST',
-                    body: data,
-                    headers: { 'X-CSRF-Token': getCsrf() }
-                });
-                if (!res.ok) {
-                    handleToolAuthError(res);
-                    const err = await res.json();
-                    showToast(err.detail || '预检失败', 'danger');
-                    return;
-                }
-                renderCetPrecheck(await res.json());
-            } catch (err) {
-                showToast('预检失败，请重试', 'danger');
-            }
-        });
-
-        document.getElementById('cetScoreUploadForm')?.addEventListener('submit', async e => {
-            e.preventDefault();
-            const data = makeCetScoreFormData(true);
-            if (!data) return;
-            const button = e.target.querySelector('button[type="submit"]');
-            const defaultLabel = button.dataset.defaultLabel || button.textContent;
-            button.disabled = true;
-            button.textContent = '导入中...';
-            try {
-                const res = await fetch('/api/tools/cet-scores/import', {
-                    method: 'POST',
-                    body: data,
-                    headers: { 'X-CSRF-Token': getCsrf() }
-                });
-                const body = await res.json();
-                if (!res.ok) {
-                    handleToolAuthError(res);
-                    showToast(body.detail || '导入失败', 'danger');
-                    return;
-                }
-                showToast(body.msg || '导入完成', 'success');
-                document.getElementById('cetScorePrecheckResult').innerHTML = '';
-                loadCetDataOverview();
-            } catch (err) {
-                showToast('导入失败，请重试', 'danger');
-            } finally {
-                button.disabled = false;
-                button.textContent = defaultLabel;
             }
         });
 
@@ -5712,6 +5639,7 @@ document.getElementById('initRecoveryBtn')?.addEventListener('click', async () =
     }
 });
     </script>
+    <script src="/static/cet-management.js?v=1"></script>
     <script src="/static/graduates.js?v=1"></script>
 </body>
 </html>

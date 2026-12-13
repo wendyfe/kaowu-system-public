@@ -35,8 +35,10 @@ from pathlib import Path
 from openpyxl.styles import Alignment, Font
 from sqlalchemy import LargeBinary
 if __package__:
+    from .cet_management import create_router as cet_router
     from .graduate_management import create_router as graduate_router
 else:
+    from cet_management import create_router as cet_router
     from graduate_management import create_router as graduate_router
 
 try:
@@ -370,6 +372,18 @@ class CetScore(Base):
     raw_level = Column(String(10), nullable=True)
     upload_time = Column(DateTime, default=now_beijing)
     __table_args__ = (UniqueConstraint('batch_id', 'id_card', name='uq_cet_score_batch_id_card'),)
+
+
+class CetHistory(Base):
+    __tablename__ = "cet_history"
+    id = Column(Integer, primary_key=True)
+    batch_id = Column(Integer, nullable=False, index=True)
+    name = Column(String(100), nullable=False)
+    action = Column(String(30), nullable=False)
+    source = Column(Text)
+    counts = Column(Text, nullable=False)
+    backup = Column(LargeBinary)
+    created_at = Column(DateTime, default=now_beijing)
 
 
 class GraduateBatch(Base):
@@ -2974,102 +2988,6 @@ def _score_payload(record: dict) -> dict:
     }
 
 
-def analyze_score_records(records: list[dict], filename: str, db: Session, variant: str = "normal") -> list[dict]:
-    groups: dict[tuple, dict] = {}
-    unknown_count = 0
-    for record in records:
-        parsed = parse_cet_ticket(record.get("ks_zkz"))
-        if parsed["status"] == "auto":
-            key = (parsed["exam_year"], parsed["exam_term"], parsed["exam_level"], variant)
-            if key not in groups:
-                existing = db.query(CetExamBatch).filter(
-                    CetExamBatch.exam_year == parsed["exam_year"],
-                    CetExamBatch.exam_term == parsed["exam_term"],
-                    CetExamBatch.exam_level == parsed["exam_level"],
-                    CetExamBatch.batch_variant == variant,
-                ).first()
-                groups[key] = {
-                    "status": "auto",
-                    "filename": filename,
-                    "exam_year": parsed["exam_year"],
-                    "exam_term": parsed["exam_term"],
-                    "exam_level": parsed["exam_level"],
-                    "batch_variant": variant,
-                    "batch_name": _batch_name(parsed["exam_year"], parsed["exam_term"], parsed["exam_level"], variant),
-                    "count": 0,
-                    "existing": bool(existing),
-                    "existing_count": existing.record_count if existing else 0,
-                }
-            groups[key]["count"] += 1
-        else:
-            unknown_count += 1
-    result = list(groups.values())
-    if unknown_count:
-        result.append({
-            "status": "failed",
-            "filename": filename,
-            "batch_name": "无法自动识别",
-            "count": unknown_count,
-            "existing": False,
-            "message": "存在无法从 ks_zkz 识别批次的记录，可手动指定批次后导入",
-        })
-    return result
-
-
-def get_or_create_cet_batch(db: Session, year: int, term: str, level: str, variant: str, status: str, source_filename: str, batch_name: str | None = None):
-    batch = db.query(CetExamBatch).filter(
-        CetExamBatch.exam_year == year,
-        CetExamBatch.exam_term == term,
-        CetExamBatch.exam_level == level,
-        CetExamBatch.batch_variant == variant,
-    ).first()
-    if not batch:
-        batch = CetExamBatch(
-            exam_year=year,
-            exam_term=term,
-            exam_level=level,
-            batch_variant=variant,
-            batch_name=_batch_name(year, term, level, variant, batch_name),
-            recognition_status=status,
-            source_filenames=source_filename,
-            record_count=0,
-        )
-        db.add(batch)
-        db.flush()
-    else:
-        batch.batch_name = _batch_name(year, term, level, variant, batch_name) if batch_name else batch.batch_name
-        batch.recognition_status = status
-        names = set(filter(None, (batch.source_filenames or "").split(";")))
-        names.add(source_filename)
-        batch.source_filenames = ";".join(sorted(names))
-        batch.upload_time = now_beijing()
-    return batch
-
-
-def _upsert_score(db: Session, batch_id: int, payload: dict):
-    if not payload["id_card"]:
-        return False
-    score = db.query(CetScore).filter(
-        CetScore.batch_id == batch_id,
-        CetScore.id_card == payload["id_card"],
-    ).first()
-    if not score:
-        score = CetScore(batch_id=batch_id, id_card=payload["id_card"], ticket_no=payload["ticket_no"])
-        db.add(score)
-    score.ticket_no = payload["ticket_no"]
-    score.student_no = payload["student_no"]
-    score.name = payload["name"]
-    score.college = payload["college"]
-    score.school_name = payload["school_name"]
-    score.listening_score = payload["listening_score"]
-    score.reading_score = payload["reading_score"]
-    score.writing_score = payload["writing_score"]
-    score.total_score = payload["total_score"]
-    score.raw_level = payload["raw_level"]
-    score.upload_time = now_beijing()
-    return True
-
-
 def _selected_exam_levels(value: str | None) -> list[str]:
     raw = [item.strip() for item in (value or "cet4,cet6").split(",") if item.strip()]
     levels = [item for item in raw if item in LEVEL_LABELS]
@@ -3613,142 +3531,22 @@ async def cet_score_batch_export(
     )
 
 
-@app.post("/api/tools/cet-scores/precheck")
-async def cet_scores_precheck(
-    request: Request,
-    files: list[UploadFile] = File(...),
-    batch_variant: str = Form("normal"),
-    db: Session = Depends(get_db),
-):
-    check_admin_login(request)
-    check_csrf(request)
-    check_tools_unlocked(request)
-    if batch_variant not in VARIANT_LABELS:
-        raise HTTPException(400, "批次类型无效")
-
-    results = []
-    for file in files:
-        _ensure_filename(file.filename, (".dbf",), "成绩 DBF")
-        try:
-            records = _read_dbf_upload_bytes(await file.read())
-            groups = analyze_score_records(records, file.filename or "score.dbf", db, batch_variant)
-            status = "auto"
-            if any(g["status"] == "failed" for g in groups):
-                status = "failed"
-            elif len(groups) > 1:
-                status = "multiple"
-            results.append({
-                "filename": file.filename,
-                "record_count": len(records),
-                "status": status,
-                "groups": groups,
-            })
-        except Exception as e:
-            results.append({
-                "filename": file.filename,
-                "record_count": 0,
-                "status": "error",
-                "groups": [],
-                "message": str(e),
-            })
-    return {"files": results}
-
-
-@app.post("/api/tools/cet-scores/import")
-async def cet_scores_import(
-    request: Request,
-    files: list[UploadFile] = File(...),
-    import_mode: str = Form("overwrite"),
-    batch_variant: str = Form("normal"),
-    manual_year: int | None = Form(None),
-    manual_term: str | None = Form(None),
-    manual_level: str | None = Form(None),
-    manual_batch_name: str | None = Form(None),
-    db: Session = Depends(get_db),
-):
-    check_admin_login(request)
-    check_csrf(request)
-    check_tools_unlocked(request)
-    if import_mode not in ("overwrite", "merge"):
-        raise HTTPException(400, "导入方式无效")
-    if batch_variant not in VARIANT_LABELS:
-        raise HTTPException(400, "批次类型无效")
-    if manual_term and manual_term not in TERM_LABELS:
-        raise HTTPException(400, "手动批次无效")
-    if manual_level and manual_level not in LEVEL_LABELS:
-        raise HTTPException(400, "手动级别无效")
-
-    imported = 0
-    skipped = 0
-    affected_batches = {}
-    overwritten_batch_ids = set()
-
-    for file in files:
-        _ensure_filename(file.filename, (".dbf",), "成绩 DBF")
-        records = _read_dbf_upload_bytes(await file.read())
-        for record in records:
-            parsed = parse_cet_ticket(record.get("ks_zkz"))
-            status = "auto"
-            if parsed["status"] == "auto":
-                year = parsed["exam_year"]
-                term = parsed["exam_term"]
-                level = parsed["exam_level"]
-            else:
-                if not (manual_year and manual_term and manual_level):
-                    skipped += 1
-                    continue
-                year = manual_year
-                term = manual_term
-                level = manual_level
-                status = "manual"
-
-            batch = get_or_create_cet_batch(
-                db,
-                year,
-                term,
-                level,
-                batch_variant,
-                status,
-                file.filename or "score.dbf",
-                manual_batch_name,
-            )
-            if import_mode == "overwrite" and batch.id not in overwritten_batch_ids:
-                db.query(CetScore).filter(CetScore.batch_id == batch.id).delete(synchronize_session=False)
-                overwritten_batch_ids.add(batch.id)
-            if _upsert_score(db, batch.id, _score_payload(record)):
-                imported += 1
-                affected_batches[batch.id] = batch
-            else:
-                skipped += 1
-
-    db.flush()
-    for batch_id, batch in affected_batches.items():
-        batch.record_count = db.query(func.count(CetScore.id)).filter(CetScore.batch_id == batch_id).scalar() or 0
-        batch.upload_time = now_beijing()
-    db.commit()
-
-    return {
-        "code": 0,
-        "msg": f"导入完成：成功 {imported} 条，跳过 {skipped} 条",
-        "imported": imported,
-        "skipped": skipped,
-        "batches": [{
-            "id": b.id,
-            "batch_name": b.batch_name,
-            "record_count": b.record_count,
-        } for b in affected_batches.values()],
-    }
-
-
-def authorize_graduates(request: Request):
+def authorize_data_tools(request: Request):
     check_admin_login(request)
     if request.method != "GET":
         check_csrf(request)
     check_tools_unlocked(request)
 
 
+app.include_router(cet_router(
+    CetExamBatch, CetScore, CetHistory, get_db, authorize_data_tools, serializer, now_beijing,
+    PASS_SCORE, VARIANT_LABELS, TERM_LABELS, LEVEL_LABELS,
+    _read_dbf_upload_bytes, parse_cet_ticket, _score_payload, _batch_name
+))
+
+
 app.include_router(graduate_router(
-    GraduateBatch, GraduateRecord, GraduateHistory, get_db, authorize_graduates, serializer, now_beijing
+    GraduateBatch, GraduateRecord, GraduateHistory, get_db, authorize_data_tools, serializer, now_beijing
 ))
 
 
