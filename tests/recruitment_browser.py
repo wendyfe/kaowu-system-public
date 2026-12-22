@@ -34,9 +34,12 @@ def smoke(client):
         def click(label):
             page.get_by_role('button', name=label, exact=True).first.click()
 
+        # The floating lens should never obscure the workspace by default.
+        page.locator('.aur-ball').wait_for()
         assert not page.locator('#addRecruitForm').is_visible()
         click('名单')
         page.get_by_text('王五', exact=True).first.wait_for()
+        assert page.locator('#workspace .aur-ball').is_hidden()
         click('换人')
         for name, value in dict(name='赵六',student_id='00000004',phone='13000000004',
                                 qq='123456',bank_name='第二测试支行',bank_account='01234567891234',
@@ -53,6 +56,8 @@ def smoke(client):
         with download.value.path().open('rb') as exported:
             rows = list(load_workbook(exported).active.values)
         assert len(rows)==3 and '赵六' in str(rows) and '王五' not in str(rows)
+        page.locator('#workspace #toast.show').wait_for()
+        assert '人员名单已生成' in page.locator('#toastMessage').inner_text()
         click('← 返回')
         click('分组')
         page.locator('.kwgroup').first.wait_for()
@@ -79,6 +84,68 @@ def smoke(client):
         assert player.evaluate('v=>v.playbackRate') == 1.5
         click('用当前时间出题')
         assert page.locator('#trainingQuestionTrigger').input_value()
+        check_aurora(page, origin)
         assert not errors, errors
         browser.close()
         server.should_exit = True
+
+
+def check_aurora(page, origin):
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.goto(origin + '/admin')
+    page.locator('#recruitTable tbody tr').first.wait_for()
+    assert page.locator('#recruitTable tbody tr').first.evaluate(
+        "row => getComputedStyle(row).display === 'grid'")
+    ball = page.locator('button.aur-ball')
+    page.locator('.aur-adjust').click()
+    blur = page.get_by_label('模糊度', exact=True)
+    blur.press('End')
+    assert blur.input_value() == '100'
+    page.keyboard.press('Escape')
+    assert page.locator('#aur-settings').is_hidden()
+    area = ball.bounding_box()
+    page.mouse.move(area['x'] + area['width']/2, area['y'] + area['height']/2)
+    page.mouse.down()
+    page.mouse.move(86, 310, steps=5)
+    page.mouse.up()
+    page.wait_for_function("JSON.parse(localStorage.getItem('kaowu.aurora.v1'))?.x > 0")
+    page.locator('.aur-toggle').click()
+    for path in ['/', '/student', '/training', '/admin/login']:
+        page.goto(origin + path)
+        page.locator('.aur-toggle').wait_for()
+        assert ball.is_hidden()
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.locator('.aur-toggle').click()
+    page.wait_for_timeout(400)
+    assert blur.input_value() == '100'
+    page.locator('.aur-adjust').click()
+    page.locator('#aur-settings button').click()
+    assert blur.input_value() == '0'
+    box = ball.bounding_box()
+    assert abs(box['x'] + box['width']/2 - 86) < 2
+    assert abs(box['y'] + box['height']/2 - 310) < 2
+    page.keyboard.press('Escape')
+    page.goto(origin + '/')
+    ball.wait_for()
+    ball.drag_to(page.locator('.aur-toggle'))
+    ball.wait_for(state='hidden')
+    assert page.evaluate("JSON.parse(localStorage.getItem('kaowu.aurora.v1')).hidden")
+    page.locator('.aur-toggle').click()
+    ball.wait_for()
+    page.emulate_media(reduced_motion='reduce')
+    assert page.evaluate("getComputedStyle(document.body, '::before').animationName") == 'none'
+    page.emulate_media(reduced_motion='no-preference')
+    # Simulate a device without WebGL. Native Bootstrap navigation must still work.
+    page.add_init_script('''const get = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function(kind, ...args) {
+            return kind === "webgl2" ? null : get.call(this, kind, ...args);
+        };''')
+    page.goto(origin + '/admin')
+    page.locator('#classroom-tab').click()
+    page.locator('#classroom-panel.active').wait_for()
+    assert ball.is_visible()
+    assert not page.locator('.aur-ball canvas').count()
+    page.locator('.aur-adjust').click()
+    assert page.get_by_label('折射强度', exact=True).is_hidden()
+    blur.press('End')
+    assert ball.evaluate("el => getComputedStyle(el).backdropFilter.includes('10px')")

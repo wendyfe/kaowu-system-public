@@ -41,8 +41,12 @@ async function loadTutorial(previewId) {
         }
         function create(local) {
             const add=form(local?'上传 MP4':'添加 HTTPS 视频直链',async (values,f)=>{
-                const out=await api(url,new FormData(f));
-                await loadTutorial(out.id);
+                const finish=window.auroraBusy?.(local?'正在上传培训视频':'正在添加视频链接');
+                try {
+                    const out=await api(url,new FormData(f));
+                    await loadTutorial(out.id);
+                    showToast('视频已添加到视频库','success');
+                } finally { finish?.(); }
             },'添加到视频库');
             const file=add(local?'file':'url',local?'视频文件':'视频地址','',local?'file':'url');
             file.parentElement.className='wide';

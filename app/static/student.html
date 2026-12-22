@@ -7,9 +7,11 @@
     <title>考务工作人员报名 - 考务报名管理系统</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="/static/style.css?v=3" rel="stylesheet">
+    <link rel="stylesheet" href="/static/aurora.css?v=4">
+    <script defer src="/static/aurora.js?v=4"></script>
 </head>
 
-<body>
+<body class="page-student">
 
     <!-- Toast 提示容器 -->
     <div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 9999">
@@ -21,10 +23,20 @@
         </div>
     </div>
 
-    <header class="header text-center">
+    <header class="header">
         <div class="container">
-            <h1 class="mb-3">考务报名管理系统</h1>
-            <p class="lead">学生报名入口</p>
+            <div class="aur-top">
+                <a class="aur-brand" href="/">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M2 9 12 4 22 9 12 14Z M6 11v6q6 5 12 0v-6M21 9v7"/></svg>
+                    考务中心
+                </a>
+                <a class="aur-link" href="/training">培训视频 ↗</a>
+            </div>
+            <div class="aur-hero">
+                <img class="aur-art" src="/static/aurora.svg" alt="">
+                <h1>学生报名</h1>
+                <p>报名、查询与取消报名</p>
+            </div>
         </div>
     </header>
 
@@ -35,7 +47,7 @@
             </div>
 
             <div class="card p-5 mb-4">
-                <h3 class="mb-4">报名入口</h3>
+                <div class="d-flex align-items-center justify-content-between mb-4"><h3 class="m-0">报名信息</h3><a href="#myRegForm" class="aur-link">查询报名 ↓</a></div>
             <form id="regForm">
                 <div class="mb-3">
                     <label class="form-label">考试项目</label>

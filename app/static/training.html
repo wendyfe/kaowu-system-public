@@ -6,8 +6,10 @@
     <title>培训视频学习 - 考务报名管理系统</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="/static/style.css?v=3" rel="stylesheet">
+    <link rel="stylesheet" href="/static/aurora.css?v=4">
+    <script defer src="/static/aurora.js?v=4"></script>
 </head>
-<body>
+<body class="page-training">
     <div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 9999">
         <div id="toast" class="toast align-items-center border-0" role="alert" aria-live="assertive" aria-atomic="true">
             <div class="d-flex">
@@ -17,10 +19,20 @@
         </div>
     </div>
 
-    <header class="header text-center">
+    <header class="header">
         <div class="container">
-            <h1 class="mb-3">考务培训视频</h1>
-            <p class="lead">完成报名后使用学号和手机号进入学习</p>
+            <div class="aur-top">
+                <a class="aur-brand" href="/">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M2 9 12 4 22 9 12 14Z M6 11v6q6 5 12 0v-6M21 9v7"/></svg>
+                    考务中心
+                </a>
+                <a class="aur-link" href="/student">学生报名 ↗</a>
+            </div>
+            <div class="aur-hero">
+                <img class="aur-art" src="/static/aurora.svg" alt="">
+                <h1>考务培训</h1>
+                <p>完成报名后，使用学号和手机号进入学习</p>
+            </div>
         </div>
     </header>
 

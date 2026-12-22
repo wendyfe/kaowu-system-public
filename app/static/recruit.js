@@ -191,17 +191,21 @@ const kw = (() => {
             btn('导出名单',async ()=>{
                 if (!confirm((chosen.size?'仅导出勾选的 '+chosen.size+' 人':'导出完整人员名单（不受筛选影响）')+'，含完整银行卡号，请妥善保管。')) return;
                 const ids = chosen.size ? '?ids='+[...chosen].join(',') : '';
-                const response = await fetch('/api/export/'+exam.id+ids);
-                if (!response.ok || !response.headers.get('content-type')?.includes('spreadsheet')) {
-                    const error=await response.json().catch(()=>({}));
-                    throw Error(error.detail||'导出失败，请检查名单或登录状态');
-                }
-                const warnings = decodeURIComponent(response.headers.get('X-Roster-Warning')||'');
-                if (response.headers.get('X-Roster-Issues')==='1' && !confirm(warnings+'。建议核对后造工作费，仍要下载？')) return;
-                const link=el('a');
-                link.href=URL.createObjectURL(await response.blob());
-                link.download=exam.exam_name+'-人员信息.xlsx';
-                link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+                const finish = window.auroraBusy?.('正在生成名单');
+                try {
+                    const response = await fetch('/api/export/'+exam.id+ids);
+                    if (!response.ok || !response.headers.get('content-type')?.includes('spreadsheet')) {
+                        const error=await response.json().catch(()=>({}));
+                        throw Error(error.detail||'导出失败，请检查名单或登录状态');
+                    }
+                    const warnings = decodeURIComponent(response.headers.get('X-Roster-Warning')||'');
+                    if (response.headers.get('X-Roster-Issues')==='1' && !confirm(warnings+'。建议核对后造工作费，仍要下载？')) return;
+                    const link=el('a');
+                    link.href=URL.createObjectURL(await response.blob());
+                    link.download=exam.exam_name+'-人员信息.xlsx';
+                    link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+                    showToast('人员名单已生成，请妥善保管','success');
+                } finally { finish?.(); }
             },'primary'));
         bar.append(search,...options,count,btn('复制手机号',()=>copy('phone')),btn('复制QQ',()=>copy('qq')),btn('移除',async()=>{
             if (!chosen.size || !confirm('移除已选 '+chosen.size+' 人及其培训和收款资料？')) return;

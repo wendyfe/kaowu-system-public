@@ -348,8 +348,11 @@
             padding: 14px;
         }
     </style>
+    <link rel="stylesheet" href="/static/recruit.css">
+    <link rel="stylesheet" href="/static/aurora.css?v=4">
+    <script defer src="/static/aurora.js?v=4"></script>
 </head>
-<body>
+<body class="page-admin">
 
     <!-- Toast 提示容器 -->
     <div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 9999">
@@ -452,30 +455,36 @@
         </div>
     </div>
 
-    <header class="header text-center">
+    <header class="header">
         <div class="container">
-            <h1 class="mb-1">考务招募管理后台</h1>
-            <p class="lead mb-0" style="font-size:1rem;">发布招募 · 管理报名 · 导出数据</p>
+            <div class="aur-top">
+                <a class="aur-brand" href="/">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M2 9 12 4 22 9 12 14Z M6 11v6q6 5 12 0v-6M21 9v7"/></svg>
+                    考务中心
+                </a>
+                <ul class="nav nav-tabs" id="adminTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active" id="recruit-tab" data-bs-toggle="tab" data-bs-target="#recruit-panel" type="button">招募管理</button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="training-tab" data-bs-toggle="tab" data-bs-target="#training-panel" type="button">培训管理</button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="classroom-tab" data-bs-toggle="tab" data-bs-target="#classroom-panel" type="button">教室管理</button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="tools-tab" data-bs-toggle="tab" data-bs-target="#tools-panel" type="button">工具箱</button>
+                    </li>
+                </ul>
+                <button type="button" class="aur-link" onclick="logout()">退出登录</button>
+            </div>
+            <div class="aur-hero">
+                <img class="aur-art" src="/static/aurora.svg" alt="">
+                <h1>学生招募</h1>
+                <p>管理报名名单与考场分组</p>
+            </div>
         </div>
     </header>
-
-    <!-- Tab 导航 -->
-    <div class="container mt-4">
-        <ul class="nav nav-tabs" id="adminTabs" role="tablist">
-            <li class="nav-item" role="presentation">
-                <button class="nav-link active" id="recruit-tab" data-bs-toggle="tab" data-bs-target="#recruit-panel" type="button">招募管理</button>
-            </li>
-            <li class="nav-item" role="presentation">
-                <button class="nav-link" id="training-tab" data-bs-toggle="tab" data-bs-target="#training-panel" type="button">培训管理</button>
-            </li>
-            <li class="nav-item" role="presentation">
-                <button class="nav-link" id="classroom-tab" data-bs-toggle="tab" data-bs-target="#classroom-panel" type="button">教室管理</button>
-            </li>
-            <li class="nav-item" role="presentation">
-                <button class="nav-link" id="tools-tab" data-bs-toggle="tab" data-bs-target="#tools-panel" type="button">工具页</button>
-            </li>
-        </ul>
-    </div>
 
     <div class="tab-content" id="adminTabContent">
         <!-- 招募管理 -->
@@ -483,9 +492,9 @@
             <div class="content-wrapper">
                 <div class="container mt-5 mb-5">
 
-                <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-                    <input id="examSearch" class="form-control w-auto" placeholder="搜索考试名称">
-                    <select id="examStatus" class="form-select w-auto"><option value="">当前考试</option><option>进行中</option><option>已满员</option><option>已截止</option><option>已关闭</option><option>已归档</option><option>全部</option></select>
+                <div class="aur-search d-flex flex-wrap gap-2 align-items-center mb-3">
+                    <input id="examSearch" aria-label="搜索考试名称" class="form-control w-auto" placeholder="搜索考试名称">
+                    <select id="examStatus" aria-label="筛选考试状态" class="form-select w-auto"><option value="">当前考试</option><option>进行中</option><option>已满员</option><option>已截止</option><option>已关闭</option><option>已归档</option><option>全部</option></select>
                     <button class="btn btn-outline-secondary" onclick="loadRecruitList()">刷新</button>
                     <button class="btn btn-primary ms-auto" data-bs-toggle="collapse" data-bs-target="#publishBox">＋ 发布新招募</button>
                 </div>
@@ -1423,7 +1432,6 @@
 
     <dialog id="workspace"><header></header><section></section><main></main></dialog>
     <dialog id="entry"></dialog>
-    <link rel="stylesheet" href="/static/recruit.css">
     <footer>
         <div class="container">
             <p class="mb-0">© 2026 考务报名管理系统 - 所有权利保留</p>
@@ -1923,6 +1931,7 @@
 
                     const tdNeed = document.createElement("td");
                     tdNeed.textContent = item.need_num;
+                    tdNeed.dataset.label = '招募';
                     tr.appendChild(tdNeed);
 
                     const tdReg = document.createElement("td");
@@ -1941,6 +1950,7 @@
                     const endText = (item.end_time && item.end_time.trim() !== "") ? item.end_time : "不限时";
                     tdEnd.textContent = endText;
                     if (endText === "不限时") tdEnd.className = 'text-muted';
+                    tdEnd.dataset.label = '截止';
                     tr.appendChild(tdEnd);
 
                     const tdStatus = document.createElement("td");
@@ -1963,12 +1973,14 @@
                         : "badge bg-primary bg-opacity-10 text-primary px-3 py-2";
                     trainingBadge.textContent = item.training_required === false ? "不要求" : "要求";
                     tdTraining.appendChild(trainingBadge);
+                    tdTraining.dataset.label = '培训';
                     tr.appendChild(tdTraining);
 
                     const tdRooms = document.createElement("td");
                     const totalRooms = item.total_exam_rooms || 0;
                     tdRooms.textContent = totalRooms > 0 ? `${totalRooms} 个` : '未配置';
                     if (!totalRooms) tdRooms.className = 'text-muted';
+                    tdRooms.dataset.label = '考场';
                     tr.appendChild(tdRooms);
 
                     const tdActions = document.createElement("td");
@@ -2044,6 +2056,7 @@
             const submitBtn = e.target.querySelector('button');
             submitBtn.disabled = true;
             submitBtn.textContent = "发布中...";
+            const finish = window.auroraBusy?.("正在发布招募");
 
             const formData = new FormData(e.target);
             formData.set("has_floor_supervisors", document.getElementById("publishHasFloorSupervisors").checked ? "true" : "false");
@@ -2087,6 +2100,7 @@
                 showToast("发布失败，请重试", 'danger');
             } finally {
                 submitBtn.disabled = false;
+                finish?.();
                 submitBtn.textContent = "发布招募";
             }
         });
@@ -4229,9 +4243,9 @@ function getCsrf() {
 
 
     </script>
-    <script src="/static/recruit.js"></script>
-    <script src="/static/planner.js"></script>
-    <script src="/static/tutorial.js"></script>
+    <script src="/static/recruit.js?v=4"></script>
+    <script src="/static/planner.js?v=4"></script>
+    <script src="/static/tutorial.js?v=4"></script>
     <script src="/static/cet-management.js?v=1"></script>
     <script src="/static/graduates.js?v=1"></script>
 </body>

@@ -121,8 +121,12 @@ async function openPlanner(exam) {
     }
     async function save(publish) {
         if(!confirm(publish?'立即向学生发布当前安排？':base.is_finalized?'保存草稿会撤下已发布安排，确定继续？':'保存草稿？')) return;
-        base=await api(url+'/plan',{base,...draft,publish},'PUT');
-        reset(); render();
+        const finish=window.auroraBusy?.(publish?'正在发布分组':'正在保存草稿');
+        try {
+            base=await api(url+'/plan',{base,...draft,publish},'PUT');
+            reset(); render();
+            showToast(publish?'已发布分组':'草稿已保存','success');
+        } finally { finish?.(); }
     }
     reset();
     open(exam.exam_name+' · 分组管理',()=>!history.length||confirm('放弃未保存的分组调整？'));
