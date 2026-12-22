@@ -100,26 +100,7 @@
             <div id="myList"></div>
         </div>
 
-        <!-- 布置任务卡片 -->
-        <div class="card p-4 mt-4" id="taskCard" style="display:none;">
-            <h3 class="mb-3">📋 我的布置任务</h3>
-            <div id="taskList"></div>
-        </div>
     </div>
-
-    <!-- 楼栋负责人验收面板 -->
-    <div class="card p-4 mt-4" id="supervisorCard" style="display:none;">
-        <h3 class="mb-3">🏢 楼栋验收</h3>
-        <div class="text-muted small mb-2" id="supervisorZone"></div>
-        <div id="supervisorList"></div>
-    </div>
-
-    <!-- 恢复任务卡片 -->
-    <div class="card p-4 mt-4" id="recoveryCard" style="display:none;">
-        <h3 class="mb-3">🧹 考后恢复任务</h3>
-        <div id="recoveryList"></div>
-    </div>
-
     <dialog id="paymentDialog" class="border-0 rounded shadow p-4" style="width:min(92vw, 460px)">
         <h4>补填收款信息</h4>
         <p class="text-muted small">用于发放考务工作费。报名名额已保留，可稍后再填。</p>
@@ -674,16 +655,19 @@
                                 li.appendChild(trainingWrap);
                             }
 
+                            if (item.arrangement) {
+                                const info = document.createElement("p");
+                                info.className = "alert alert-primary mt-2";
+                                info.textContent = item.arrangement;
+                                li.appendChild(info);
+                            }
                             ol.appendChild(li);
                         });
 
                         container.appendChild(ol);
                     }
 
-                    // 加载布置任务
-                    loadMyTasks(document.getElementById("myStudentId").value, document.getElementById("myPhone").value);
-                    loadSupervisorPanel(document.getElementById("myStudentId").value, document.getElementById("myPhone").value);
-                    loadRecoveryTasks(document.getElementById("myStudentId").value, document.getElementById("myPhone").value);
+
 
                 }
             } catch (err) {
@@ -801,306 +785,7 @@
             loadExamList();
             setInterval(loadExamList, 30000);
         });
-        // ========== 布置任务 ==========
 
-        async function loadMyTasks(studentId, phone) {
-            const card = document.getElementById('taskCard');
-            const container = document.getElementById('taskList');
-
-            const formData = new FormData();
-            formData.append('student_id', studentId);
-            formData.append('phone', phone);
-
-            try {
-                const res = await fetch('/api/my-tasks', { method: 'POST', body: formData });
-                const data = await res.json();
-
-                if (data.code !== 0 || !data.data || data.data.length === 0) {
-                    card.style.display = 'none';
-                    return;
-                }
-
-                card.style.display = 'block';
-                let html = '';
-
-                data.data.forEach(item => {
-                    const examNos = item.exam_numbers.join('、');
-                    html += `<div class="card border mb-3">
-                <div class="card-header d-flex justify-content-between align-items-center py-2">
-                    <span class="fw-bold">🏫 ${escapeHtml(item.classroom_name)}（${escapeHtml(examNos)}考场）</span>
-                    <span class="badge ${item.all_done ? 'bg-success' : 'bg-warning text-dark'}">${escapeHtml(item.progress)}</span>
-                </div>
-                <div class="px-3 pt-2 small text-muted">${escapeHtml(item.exam_name || '')}${item.zone_name ? ` · ${escapeHtml(item.zone_name)}` : ''}</div>
-                <div class="card-body py-2">`;
-
-                    item.tasks.forEach(t => {
-                        if (t.is_auto_skip) {
-                            html += `<div class="d-flex align-items-center mb-1 text-muted">
-                        <span style="width:24px;">⏭️</span>
-                        <span class="small">${escapeHtml(t.item_name)}</span>
-                    </div>`;
-                        } else {
-                            const checked = t.is_completed ? 'checked' : '';
-                            const deco = t.is_completed ? 'text-decoration:line-through' : '';
-                            html += `<div class="form-check mb-1">
-                        <input class="form-check-input task-checkbox" type="checkbox" data-task-id="${t.id}" ${checked}>
-                        <label class="form-check-label small" style="${deco}">${escapeHtml(t.item_name)}</label>
-                    </div>`;
-                        }
-                    });
-
-                    // 提交验收按钮
-                    if (item.all_done) {
-                        html += `<div class="mt-2">
-                            <button class="btn btn-sm btn-outline-primary submit-review-btn"
-                                data-rc-id="${item.rc_id}"
-                                data-recruit-id="${item.recruit_id}"
-                                data-classroom="${escapeHtml(item.classroom_name)}">
-                                📋 提交验收
-                            </button>
-                        </div>`;
-                    }
-
-                    html += `</div></div>`;
-                });
-
-                container.innerHTML = html;
-
-                // 绑定复选框事件
-                container.querySelectorAll('.task-checkbox').forEach(cb => {
-                    cb.addEventListener('change', async function() {
-                        const taskId = this.dataset.taskId;
-                        const label = this.nextElementSibling;
-                        try {
-                            const res = await fetch(`/api/tasks/${taskId}/toggle`, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ student_id: studentId, phone })
-                            });
-                            const data = await res.json();
-                            if (data.code === 0) {
-                                label.style.textDecoration = data.is_completed ? 'line-through' : 'none';
-                                // 刷新进度
-                                setTimeout(() => loadMyTasks(studentId, phone), 500);
-                            }
-                        } catch (err) {
-                            this.checked = !this.checked;
-                            showToast('操作失败', 'danger');
-                        }
-                    });
-                });
-
-                // 绑定提交验收按钮事件
-                container.querySelectorAll('.submit-review-btn').forEach(btn => {
-                    btn.addEventListener('click', async function() {
-                        const rcId = this.dataset.rcId;
-                        const recruitId = this.dataset.recruitId;
-                        const classroomName = this.dataset.classroom;
-                        if (!window.confirm(`确定将「${classroomName}」提交验收吗？`)) return;
-                        if (!recruitId) { showToast('无法获取招募信息', 'danger'); return; }
-                        try {
-                            const res = await fetch(`/api/recruit/${recruitId}/classrooms/${rcId}/submit-review`, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                    student_id: document.getElementById("myStudentId").value,
-                                    phone: document.getElementById("myPhone").value
-                                })
-                            });
-                            const data = await res.json();
-                            showToast(data.msg || data.detail, data.code === 0 ? 'success' : 'danger');
-                            if (data.code === 0) {
-                                loadMyTasks(studentId, phone);
-                                loadSupervisorPanel(studentId, phone);
-                            }
-                        } catch (err) {
-                            showToast('提交失败', 'danger');
-                        }
-                    });
-                });
-            } catch (err) {
-                card.style.display = 'none';
-            }
-        }
-
-        // ========== 楼栋负责人验收 ==========
-
-        async function loadSupervisorPanel(studentId, phone) {
-            const card = document.getElementById('supervisorCard');
-            const list = document.getElementById('supervisorList');
-            const zoneLabel = document.getElementById('supervisorZone');
-
-            try {
-                const res = await fetch('/api/my-registrations', {
-                    method: 'POST',
-                    body: new URLSearchParams({ student_id: studentId, phone: phone })
-                });
-                const regData = await res.json();
-                if (regData.code !== 0 || !regData.data || regData.data.length === 0) {
-                    card.style.display = 'none'; return;
-                }
-
-                for (const reg of regData.data) {
-                    try {
-                        const sres = await fetch(`/api/recruit/${reg.recruit_id}/acceptance/supervisor?student_id=${studentId}&phone=${phone}`);
-                        if (!sres.ok) continue;
-                        const data = await sres.json();
-                        if (data.code === 0 && data.data && data.data.length > 0) {
-                            card.style.display = 'block';
-                            zoneLabel.textContent = `🏢 ${data.zone_name}`;
-
-                            let html = '<div class="row g-2">';
-                            data.data.forEach(item => {
-                                const statusMap = {
-                                    'pending': '⏳ 待提交',
-                                    'submitted': '📋 待验收',
-                                    'rejected': '❌ 已驳回',
-                                    'passed': '✅ 已通过',
-                                    'sealed': '🔒 已封门',
-                                };
-                                const st = statusMap[item.status] || '⏳ 待验收';
-                                const sc = item.status === 'passed' || item.status === 'sealed' ? 'success' :
-                                           item.status === 'rejected' ? 'danger' :
-                                           item.status === 'submitted' ? 'info' : 'warning';
-
-                                html += `<div class="col-md-6 mb-2"><div class="border rounded p-3">
-                                    <div class="d-flex justify-content-between align-items-center">
-                                        <strong>🏫 ${escapeHtml(item.classroom_name)}</strong>
-                                        <span class="badge bg-${sc}">${st}</span>
-                                    </div>
-                                    <div class="small text-muted">👤 ${item.group_members.map(m => escapeHtml(m.name)).join('、')}</div>`;
-
-                                if (item.status === 'submitted') {
-                                    html += `<div class="mt-2">
-                                        <button class="btn btn-sm btn-success me-1 review-pass" data-rc-id="${item.rc_id}">通过</button>
-                                        <button class="btn btn-sm btn-danger review-reject" data-rc-id="${item.rc_id}">驳回</button>
-                                        <input type="text" class="form-control form-control-sm mt-1 reject-note" placeholder="驳回原因" style="display:none;">
-                                    </div>`;
-                                } else if (item.status === 'pending') {
-                                    html += `<div class="small text-muted mt-1">等待布置组提交验收</div>`;
-                                } else if (item.status === 'rejected') {
-                                    html += `<div class="small text-danger mt-1">原因：${escapeHtml(item.note || '未填写')}</div>`;
-                                } else if (item.status === 'passed') {
-                                    html += `<div class="small text-success mt-1">✅ 等待总负责人封门</div>`;
-                                }
-
-                                html += `</div></div>`;
-                            });
-                            html += '</div>';
-                            list.innerHTML = html;
-
-                            // 绑定通过按钮
-                            list.querySelectorAll('.review-pass').forEach(btn => {
-                                btn.addEventListener('click', async function() {
-                                    await doReview(this.dataset.rcId, 'pass', '', studentId, phone);
-                                });
-                            });
-                            // 绑定驳回按钮
-                            list.querySelectorAll('.review-reject').forEach(btn => {
-                                btn.addEventListener('click', async function() {
-                                    const noteInput = this.parentElement.querySelector('.reject-note');
-                                    noteInput.style.display = 'block';
-                                    noteInput.focus();
-                                    noteInput.onchange = async function() {
-                                        if (this.value.trim()) {
-                                            await doReview(btn.dataset.rcId, 'reject', this.value.trim(), studentId, phone);
-                                        }
-                                    };
-                                });
-                            });
-
-                            break;
-                        }
-                    } catch (_) { continue; }
-                }
-            } catch (_) {
-                card.style.display = 'none';
-            }
-        }
-
-        async function doReview(rcId, action, note, studentId, phone) {
-            try {
-                const res = await fetch('/api/acceptance/' + rcId + '/review', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ action, note, student_id: studentId, phone })
-                });
-                const data = await res.json();
-                showToast(data.msg || data.detail, data.code === 0 ? 'success' : 'danger');
-                if (data.code === 0) loadSupervisorPanel(studentId, phone);
-            } catch (err) {
-                showToast('操作失败', 'danger');
-            }
-        }
-// ========== 考后恢复 ==========
-
-async function loadRecoveryTasks(studentId, phone) {
-    const card = document.getElementById('recoveryCard');
-    const container = document.getElementById('recoveryList');
-    const formData = new FormData();
-    formData.append('student_id', studentId);
-    formData.append('phone', phone);
-
-    try {
-        const res = await fetch('/api/my-recovery-tasks', { method: 'POST', body: formData });
-        const data = await res.json();
-
-        if (data.code !== 0 || !data.data || data.data.length === 0) {
-            card.style.display = 'none';
-            return;
-        }
-
-        card.style.display = 'block';
-        let html = '';
-
-        data.data.forEach(item => {
-            html += `<div class="card border mb-3">
-                <div class="card-header d-flex justify-content-between align-items-center py-2">
-                    <span class="fw-bold">🏫 ${escapeHtml(item.classroom_name)}</span>
-                    <span class="badge ${item.all_done ? 'bg-success' : 'bg-warning text-dark'}">${escapeHtml(item.progress)}</span>
-                </div>
-                <div class="px-3 pt-2 small text-muted">${escapeHtml(item.exam_name || '')}${item.zone_name ? ` · ${escapeHtml(item.zone_name)}` : ''}</div>
-                <div class="card-body py-2">`;
-
-            item.tasks.forEach(t => {
-                const checked = t.is_completed ? 'checked' : '';
-                const deco = t.is_completed ? 'style="text-decoration:line-through"' : '';
-                html += `<div class="form-check mb-1">
-                    <input class="form-check-input recovery-checkbox" type="checkbox" data-task-id="${t.id}" ${checked}>
-                    <label class="form-check-label small" ${deco}>${escapeHtml(t.item_name)}</label>
-                </div>`;
-            });
-
-            html += `</div></div>`;
-        });
-
-        container.innerHTML = html;
-
-        container.querySelectorAll('.recovery-checkbox').forEach(cb => {
-            cb.addEventListener('change', async function() {
-                const taskId = this.dataset.taskId;
-                const label = this.nextElementSibling;
-                try {
-                    const res = await fetch(`/api/tasks/${taskId}/toggle`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ student_id: studentId, phone })
-                    });
-                    const data = await res.json();
-                    if (data.code === 0) {
-                        label.style.textDecoration = data.is_completed ? 'line-through' : 'none';
-                        setTimeout(() => loadRecoveryTasks(studentId, phone), 500);
-                    }
-                } catch (err) {
-                    this.checked = !this.checked;
-                    showToast('操作失败', 'danger');
-                }
-            });
-        });
-    } catch (err) {
-        card.style.display = 'none';
-    }
-}
     </script>
 </body>
 

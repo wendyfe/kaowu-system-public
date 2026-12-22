@@ -135,6 +135,8 @@ templates = Jinja2Templates(directory="templates")
 @app.middleware("http")
 async def add_csrf_token(request: Request, call_next):
     response = await call_next(request)
+    if request.url.path.startswith(("/api/recruit/", "/api/admin/", "/api/my-")):
+        response.headers["Cache-Control"] = "private, no-store"
     if request.url.path.startswith("/admin"):
         if "kaowu_csrf" not in request.cookies:
             token = str(uuid4())
@@ -179,6 +181,9 @@ class Recruitment(Base):
     qq_group = Column(String(300), nullable=True)  # QQ加群链接（qm.qq.com 或 tencent:// 协议）
     general_supervisor_id = Column(Integer, nullable=True)  # 总负责人，关联 registration.id
     has_floor_supervisors = Column(Boolean, default=False)  # 是否需要楼栋负责人（大考/小考自适应）
+    tutorial_id = Column(Integer)
+    published = Column(Boolean, nullable=False, default=False)
+    archived = Column(Boolean, nullable=False, default=False)
     new_workflow = Column(Boolean, nullable=False, default=False)
     training_required = Column(Boolean, default=True)  # 本次招募是否要求完成培训视频
     end_time = Column(DateTime, nullable=True)   # 北京时间
@@ -200,6 +205,7 @@ class RecruitmentGroup(Base):
     id = Column(Integer, primary_key=True)
     recruitment_id = Column(Integer, nullable=False)
     zone_name = Column(String(20), nullable=True)
+    locked = Column(Boolean, nullable=False, default=False)
     is_supervisor = Column(Boolean, default=False)
 
 
@@ -244,6 +250,7 @@ class Registration(Base):
     phone = Column(String(20), nullable=False)
     bank_name = Column(String(100))
     bank_account = Column(Text)
+    note = Column(Text)
     quiz_result = Column(String(10))
     qq = Column(String(20), nullable=False)  # 新增QQ字段
     ip_address = Column(String(50), nullable=False)
@@ -431,6 +438,31 @@ class BuildingSupervisor(Base):
     __table_args__ = (UniqueConstraint('recruitment_id', 'zone_name', name='uq_building_supervisor_zone'),)
 
 
+class Tutorial(Base):
+    __tablename__ = "tutorials"
+    id = Column(Integer, primary_key=True)
+    name = Column(String(200), nullable=False)
+    url = Column(Text)
+    filename = Column(String(64))
+    duration = Column(Integer, nullable=False)
+    is_default = Column(Boolean, default=False)
+
+
+class AdminEvent(Base):
+    __tablename__ = "admin_events"
+    id = Column(Integer, primary_key=True)
+    recruit_id = Column(Integer)
+    actor = Column(String(100))
+    action = Column(String(64))
+    detail = Column(Text)
+    created_at = Column(DateTime, default=now_beijing)
+
+
+def audit(db, rid, action, **detail):
+    db.add(AdminEvent(recruit_id=rid, actor=ADMIN_USERNAME, action=action,
+                      detail=json.dumps(detail, ensure_ascii=False)))
+
+
 Base.metadata.create_all(bind=engine)
 
 # 数据库迁移：手动分组相关字段
@@ -491,13 +523,19 @@ except Exception:
 
 with engine.begin() as conn:
     for table, columns in {
-        "recruitment": {"new_workflow": "BOOLEAN NOT NULL DEFAULT 0"},
-        "registration": {"bank_name": "VARCHAR(100)", "bank_account": "TEXT", "quiz_result": "VARCHAR(10)"},
+        "recruitment": {"tutorial_id": "INTEGER", "archived": "BOOLEAN NOT NULL DEFAULT 0", "published": "BOOLEAN NOT NULL DEFAULT 0", "new_workflow": "BOOLEAN NOT NULL DEFAULT 0"},
+        "recruitment_groups": {"locked": "BOOLEAN NOT NULL DEFAULT 0"},
+        "registration": {"note": "TEXT", "bank_name": "VARCHAR(100)", "bank_account": "TEXT", "quiz_result": "VARCHAR(10)"},
     }.items():
         existing = {row[1] for row in conn.execute(text(f"PRAGMA table_info({table})"))}
         for column, definition in columns.items():
             if column not in existing:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
+
+                if column == "published":
+                    conn.execute(text("""UPDATE recruitment SET published=1 WHERE id IN
+                        (SELECT rc.recruitment_id FROM recruitment_classrooms rc
+                         JOIN task_progress t ON t.recruitment_classroom_id=rc.id)"""))
 
 # 数据库约束/索引：为 SQLite 既有库补上关键唯一约束和查询索引
 try:
@@ -636,78 +674,10 @@ def get_rc_classroom_and_zone(rc: RecruitmentClassroom, db: Session):
     return cr, zone or "未分区"
 
 
-def find_registration_for_recruit(recruit_id: int, student_id: str, phone: str, db: Session):
-    return db.query(Registration).filter(
-        Registration.student_id == student_id,
-        Registration.phone == phone,
-        Registration.recruitment_id == recruit_id
-    ).first()
-
-
-def get_group_assignment_for_rc(recruit_id: int, rc_id: int, db: Session):
-    return db.query(RecruitmentGroupClassroom).join(
-        RecruitmentGroup, RecruitmentGroupClassroom.group_id == RecruitmentGroup.id
-    ).filter(
-        RecruitmentGroupClassroom.recruitment_classroom_id == rc_id,
-        RecruitmentGroup.recruitment_id == recruit_id
-    ).first()
-
-
-def check_registration_can_toggle_task(reg: Registration, task: TaskProgress, db: Session):
-    rc = db.query(RecruitmentClassroom).filter(
-        RecruitmentClassroom.id == task.recruitment_classroom_id
-    ).first()
-    if not rc:
-        raise HTTPException(404, "考场不存在")
-
-    assign = get_group_assignment_for_rc(reg.recruitment_id, rc.id, db)
-    if not assign:
-        raise HTTPException(403, "你没有此任务的权限")
-
-    member = db.query(RecruitmentGroupMember).filter(
-        RecruitmentGroupMember.group_id == assign.group_id,
-        RecruitmentGroupMember.registration_id == reg.id
-    ).first()
-    if not member:
-        raise HTTPException(403, "你没有此任务的权限")
-    return rc, assign
-
-
-def get_registration_delete_blockers(recruit: Recruitment, db: Session) -> list[str]:
-    blockers = []
-
-    if recruit.general_supervisor_id:
-        blockers.append("已设置总负责人")
-
-    if db.query(BuildingSupervisor.id).filter(
-        BuildingSupervisor.recruitment_id == recruit.id
-    ).first():
-        blockers.append("已设置楼栋负责人")
-
-    group_exists = db.query(RecruitmentGroup.id).filter(
-        RecruitmentGroup.recruitment_id == recruit.id
-    ).first()
-    if group_exists:
-        blockers.append("已创建分组")
-
-    rc_ids = [
-        rc_id for (rc_id,) in db.query(RecruitmentClassroom.id).filter(
-            RecruitmentClassroom.recruitment_id == recruit.id
-        ).all()
-    ]
-    if rc_ids:
-        if db.query(TaskProgress.id).filter(
-            TaskProgress.recruitment_classroom_id.in_(rc_ids)
-        ).first():
-            blockers.append("已有任务进度")
-
-        if db.query(AcceptanceRecord.id).filter(
-            AcceptanceRecord.recruitment_classroom_id.in_(rc_ids)
-        ).first():
-            blockers.append("已有验收记录")
-
-    return blockers
-
+def grouping_started(db, recruit):
+    return bool(recruit.general_supervisor_id or recruit.published or
+                db.query(RecruitmentGroup.id).filter_by(recruitment_id=recruit.id).first() or
+                db.query(BuildingSupervisor.id).filter_by(recruitment_id=recruit.id).first())
 
 def build_grouping_result_rows(recruit_id: int, db: Session) -> list[dict]:
     recruit = db.query(Recruitment).filter(Recruitment.id == recruit_id).first()
@@ -860,108 +830,6 @@ def serialize_recruit_classrooms(recruit_id: int, db: Session) -> list[dict]:
     return result
 
 
-# 标准布置清单（8项）
-STANDARD_SETUP_ITEMS = [
-    ("door_post", "张贴门帖（核对门牌号）", False),
-    ("forbidden_items", "设置禁带物品放置处", False),
-    ("count_desks", "清点桌椅数量/补齐缺额", True),
-    ("clean_room", "教室环境清理（黑板/窗帘/课桌）", False),
-    ("check_clock", "核对时钟", False),
-    ("check_broadcast", "检查广播声音（听够3分钟）", False),
-    ("seat_labels", "张贴座位号", False),
-    ("self_check", "自查（对照标准逐项确认）", False),
-]
-
-# 考后恢复清单（5项）
-RECOVERY_ITEMS = [
-    ("return_chairs", "将门外椅子搬回室内", False),
-    ("remove_door_post", "撕除门帖（不留痕迹）", False),
-    ("remove_seat_labels", "撕除座位贴", False),
-    ("remove_forbidden_sign", "撕除禁带物品标识", False),
-    ("clean_tape", "清理胶带残留", False),
-]
-
-
-def init_task_progress(recruit_id: int, db: Session):
-    """为已分组的教室创建布置清单进度记录"""
-    rcs = db.query(RecruitmentClassroom).filter(
-        RecruitmentClassroom.recruitment_id == recruit_id
-    ).all()
-    if not rcs:
-        return
-
-    rc_ids = [rc.id for rc in rcs]
-    db.query(TaskProgress).filter(
-        TaskProgress.recruitment_classroom_id.in_(rc_ids),
-        TaskProgress.task_type == "setup"
-    ).delete(synchronize_session=False)
-
-    cr_map = {}
-    classroom_ids = [rc.classroom_id for rc in rcs]
-    for cr in db.query(Classroom).filter(Classroom.id.in_(classroom_ids)).all():
-        cr_map[cr.id] = cr.is_fixed_seats
-
-    for rc in rcs:
-        is_fixed = cr_map.get(rc.classroom_id, False)
-        for item_key, item_name, skip_for_fixed in STANDARD_SETUP_ITEMS:
-            tp = TaskProgress(
-                recruitment_classroom_id=rc.id,
-                item_key=item_key,
-                item_name=item_name,
-                is_auto_skip=(skip_for_fixed and is_fixed),
-                is_completed=(skip_for_fixed and is_fixed),
-                task_type="setup",
-            )
-            db.add(tp)
-
-    db.commit()
-
-
-def init_acceptance_records(recruit_id: int, db: Session):
-    """初始化验收记录（为所有已分组的考场创建）"""
-    rcs = db.query(RecruitmentClassroom).filter(
-        RecruitmentClassroom.recruitment_id == recruit_id
-    ).all()
-    for rc in rcs:
-        existing = db.query(AcceptanceRecord).filter(
-            AcceptanceRecord.recruitment_classroom_id == rc.id
-        ).first()
-        if not existing:
-            db.add(AcceptanceRecord(
-                recruitment_classroom_id=rc.id,
-                status="pending",
-            ))
-    db.commit()
-
-
-def init_recovery_tasks(recruit_id: int, db: Session):
-    """为已封门的考场创建恢复任务"""
-    rcs = db.query(RecruitmentClassroom).filter(
-        RecruitmentClassroom.recruitment_id == recruit_id
-    ).all()
-    if not rcs:
-        return
-
-    rc_ids = [rc.id for rc in rcs]
-    db.query(TaskProgress).filter(
-        TaskProgress.recruitment_classroom_id.in_(rc_ids),
-        TaskProgress.task_type == "recovery"
-    ).delete(synchronize_session=False)
-
-    for rc in rcs:
-        for item_key, item_name, _ in RECOVERY_ITEMS:
-            tp = TaskProgress(
-                recruitment_classroom_id=rc.id,
-                item_key=item_key,
-                item_name=item_name,
-                task_type="recovery",
-            )
-            db.add(tp)
-
-    db.commit()
-
-
-
 
 # 生成6位数字验证码
 def generate_verify_code():
@@ -1072,12 +940,14 @@ def get_or_create_training_progress(registration_id: int, db: Session, *, defer_
     progress = db.query(TrainingProgress).filter(
         TrainingProgress.registration_id == registration_id
     ).first()
+    reg = db.get(Registration, registration_id)
+    duration = tutorial_info(db, db.get(Recruitment, reg.recruitment_id).tutorial_id)["duration"]
     if not progress:
         progress = TrainingProgress(
             registration_id=registration_id,
             current_seconds=0,
             max_watched_seconds=0,
-            duration_seconds=TRAINING_VIDEO_DURATION_SECONDS,
+            duration_seconds=duration,
             is_completed=False,
             started_at=None if defer_start else now_beijing(),
             last_active_at=None if defer_start else now_beijing(),
@@ -1085,8 +955,8 @@ def get_or_create_training_progress(registration_id: int, db: Session, *, defer_
         db.add(progress)
         db.commit()
         db.refresh(progress)
-    elif TRAINING_VIDEO_DURATION_SECONDS and not progress.duration_seconds:
-        progress.duration_seconds = TRAINING_VIDEO_DURATION_SECONDS
+    elif duration and not progress.duration_seconds:
+        progress.duration_seconds = duration
         db.commit()
         db.refresh(progress)
     return progress
@@ -1194,6 +1064,7 @@ def make_training_response(reg: Registration, db: Session):
     questions = get_active_training_questions(db)
     answered_ids = get_correct_training_question_ids(reg.id, db)
     data = serialize_training_progress(progress)
+    video = tutorial_info(db, recruit.tutorial_id)
     quiz_available = bool(recruit and recruit.new_workflow and reg.has_experience and questions
                           and not reg.quiz_result and not progress.started_at and not progress.is_completed)
     if questions and not all(q.id in answered_ids for q in questions):
@@ -1211,8 +1082,8 @@ def make_training_response(reg: Registration, db: Session):
         "name": reg.name,
         "recruit_id": reg.recruitment_id,
         "recruit_name": recruit.exam_name if recruit else "",
-        "video_url": TRAINING_PUBLIC_VIDEO_URL or "/api/training/video",
-        "video_available": Path(TRAINING_VIDEO_PATH).exists() or bool(recruit and recruit.new_workflow and TRAINING_PUBLIC_VIDEO_URL),
+        "video_url": video["url"] or "/api/training/video",
+        "video_available": video["available"],
         "questions": [
             {**serialize_training_question(q), "answered": q.id in answered_ids}
             for q in questions
@@ -1386,9 +1257,8 @@ async def training_progress(
     if recruit and recruit.new_workflow and reg.has_experience and not reg.quiz_result and not progress.started_at and get_active_training_questions(db):
         raise HTTPException(409, "请先完成免看答题")
     now = now_beijing()
-    duration = max(duration_seconds or 0, progress.duration_seconds or 0, TRAINING_VIDEO_DURATION_SECONDS)
-    if recruit and recruit.new_workflow and TRAINING_VIDEO_DURATION_SECONDS:
-        duration = TRAINING_VIDEO_DURATION_SECONDS
+    configured = tutorial_info(db, recruit.tutorial_id)["duration"]
+    duration = configured or max(duration_seconds or 0, progress.duration_seconds or 0)
     if duration:
         progress.duration_seconds = duration
 
@@ -1501,11 +1371,15 @@ async def training_video(request: Request):
     db = SessionLocal()
     try:
         reg = get_training_cookie_registration(request, db)
-        ensure_training_required(reg, db)
+        recruit = ensure_training_required(reg, db)
+        video_path = tutorial_path(db, recruit.tutorial_id)
     finally:
         db.close()
 
-    video_path = Path(TRAINING_VIDEO_PATH)
+    return stream_tutorial(request, video_path)
+
+
+def stream_tutorial(request, video_path):
     if not video_path.exists() or not video_path.is_file():
         raise HTTPException(404, "培训视频文件不存在，请联系管理员配置")
 
@@ -1609,15 +1483,19 @@ async def add_recruit(
         new_workflow=os.getenv("KAOWU_NEW_WORKFLOW") == "1" and bool(os.getenv("KAOWU_PAYMENT_KEY")),
         training_required=training_required,
     )
+    recruit.tutorial_id = db.query(Tutorial.id).filter_by(is_default=True).scalar()
+    if not recruit.exam_name:
+        raise HTTPException(400, "考试名称不能为空")
     db.add(recruit)
-    db.commit()
-    db.refresh(recruit)
+    db.flush()
+    audit(db, recruit.id, "发布招募")
 
     # 处理考场配置
     if classroom_ids and exam_modes:
         ids_list = [x.strip() for x in classroom_ids.split(",") if x.strip()]
         modes_list = [x.strip() for x in exam_modes.split(",") if x.strip()]
-        if len(ids_list) != len(modes_list):
+        if (len(ids_list) != len(modes_list) or not all(i.isascii() and i.isdigit() for i in ids_list)
+                or len(set(map(int, ids_list))) != len(ids_list)):
             raise HTTPException(400, "教室ID与模式数量不匹配")
 
         exam_no = 1
@@ -1643,8 +1521,7 @@ async def add_recruit(
             db.add(rc)
             exam_no += 2 if mode == "double" else 1
 
-        db.commit()
-
+    db.commit()
     return {"code": 0, "msg": "发布成功"}
 
 # 编辑招募
@@ -1662,11 +1539,7 @@ async def edit_recruit(
     training_required: bool = Form(True),
     db: Session = Depends(get_db)
 ):
-    check_admin_login(request)
-    check_csrf(request)
-    recruit = db.query(Recruitment).filter(Recruitment.id == recruit_id).first()
-    if not recruit:
-        raise HTTPException(404, "招募不存在")
+    recruit = admin_write(request, db, recruit_id)
 
     if need_num < 1:
         raise HTTPException(400, "人数必须≥1")
@@ -1677,6 +1550,8 @@ async def edit_recruit(
 
     recruit.exam_name = exam_name.strip()
     recruit.need_num = need_num
+    if need_num == current_count:
+        recruit.is_active = False
     recruit.end_time = None
     if end_time_str:
         cleaned = end_time_str.replace("T", " ").strip()
@@ -1694,17 +1569,23 @@ async def edit_recruit(
     recruit.has_floor_supervisors = has_floor_supervisors
     recruit.training_required = training_required
 
-    # 更新考场配置（如果有提供）
-    if classroom_ids and exam_modes:
-        ids_list = [x.strip() for x in classroom_ids.split(",") if x.strip()]
-        modes_list = [x.strip() for x in exam_modes.split(",") if x.strip()]
-        if len(ids_list) != len(modes_list):
-            raise HTTPException(400, "教室ID与模式数量不匹配")
+    if classroom_ids or exam_modes or (await request.form()).get("clear_rooms"):
 
-        # 先删除旧配置
-        db.query(RecruitmentClassroom).filter(
-            RecruitmentClassroom.recruitment_id == recruit_id
-        ).delete()
+        ids_list = classroom_ids.split(",") if classroom_ids else []
+        modes_list = exam_modes.split(",") if exam_modes else []
+        if len(ids_list) != len(modes_list):
+            raise HTTPException(400, "教室与模式数量不一致")
+        existing = {rc.classroom_id: rc for rc in db.query(RecruitmentClassroom).filter_by(recruitment_id=recruit_id)}
+        if recruit.published and set(map(str, existing)) != set(ids_list):
+            raise HTTPException(409, "增减教室前请先将分组保存为草稿")
+        if not all(i.isascii() and i.isdigit() for i in ids_list) or len(set(map(int, ids_list))) != len(ids_list):
+            raise HTTPException(400, "教室编号重复或无效")
+        removed = [rc for cid, rc in existing.items() if str(cid) not in ids_list]
+        for rc in removed:
+            if (db.query(RecruitmentGroupClassroom).filter_by(recruitment_classroom_id=rc.id).first()
+                or db.query(TaskProgress).filter_by(recruitment_classroom_id=rc.id).first()):
+                raise HTTPException(409, "请先解除教室分配，历史任务教室不能移除")
+            db.delete(rc)
 
         exam_no = 1
         for cid_str, mode in zip(ids_list, modes_list):
@@ -1719,65 +1600,46 @@ async def edit_recruit(
                 raise HTTPException(400, f"教室ID {cid} 不存在")
             if mode == "double" and not classroom.can_double_exam:
                 raise HTTPException(400, f"教室 {classroom.name} 不具备双考场条件")
-
-            rc = RecruitmentClassroom(
-                recruitment_id=recruit_id,
-                classroom_id=cid,
-                exam_mode=mode,
-                exam_number_start=exam_no
-            )
+            if recruit.published and existing[cid].exam_mode != mode:
+                raise HTTPException(409, "变更考场模式前请先将分组保存为草稿")
+            rc = existing.get(cid) or RecruitmentClassroom(recruitment_id=recruit_id, classroom_id=cid)
+            rc.exam_mode = mode
+            rc.exam_number_start = exam_no
             db.add(rc)
             exam_no += 2 if mode == "double" else 1
 
+    audit(db, recruit_id, "编辑招募")
     db.commit()
     return {"code": 0, "msg": "修改成功"}
 
 # 手动开启/关闭招募（不变）
 @app.post("/api/recruit/{recruit_id}/toggle")
 async def toggle_recruit(request: Request, recruit_id: int, db: Session = Depends(get_db)):
-    check_admin_login(request)
-    check_csrf(request)
-    recruit = db.query(Recruitment).filter(Recruitment.id == recruit_id).first()
-    if not recruit:
-        raise HTTPException(404, "招募不存在")
+    recruit = admin_write(request, db, recruit_id)
+    if recruit.archived:
+        raise HTTPException(409, "请先取消归档")
+    if not recruit.is_active and (recruit.end_time and recruit.end_time <= now_beijing() or
+            db.query(Registration).filter_by(recruitment_id=recruit_id).count() >= recruit.need_num):
+        raise HTTPException(409, "请先延期或增加名额")
     recruit.is_active = not recruit.is_active
+    audit(db, recruit_id, "开启" if recruit.is_active else "关闭")
     db.commit()
     status = "开启" if recruit.is_active else "关闭"
     return {"code": 0, "msg": f"招募已{status}"}
 
-# 删除招募（同时删除关联报名记录）
+# 仅允许删除空项目
 @app.delete("/api/recruit/{recruit_id}")
 async def delete_recruit(request: Request, recruit_id: int, db: Session = Depends(get_db)):
-    check_admin_login(request)
-    check_csrf(request)
-    recruit = db.query(Recruitment).filter(Recruitment.id == recruit_id).first()
-    if not recruit:
-        raise HTTPException(404, "招募不存在")
-    # 删除关联：验收记录、任务进度
-    rc_ids = [rc.id for rc in db.query(RecruitmentClassroom).filter(RecruitmentClassroom.recruitment_id == recruit_id).all()]
-    if rc_ids:
-        db.query(AcceptanceRecord).filter(AcceptanceRecord.recruitment_classroom_id.in_(rc_ids)).delete(synchronize_session=False)
-        db.query(TaskProgress).filter(TaskProgress.recruitment_classroom_id.in_(rc_ids)).delete(synchronize_session=False)
-
-    # 删除关联：分组（含成员和教室分配）
-    group_ids = [g.id for g in db.query(RecruitmentGroup).filter(RecruitmentGroup.recruitment_id == recruit_id).all()]
-    if group_ids:
-        db.query(RecruitmentGroupMember).filter(RecruitmentGroupMember.group_id.in_(group_ids)).delete(synchronize_session=False)
-        db.query(RecruitmentGroupClassroom).filter(RecruitmentGroupClassroom.group_id.in_(group_ids)).delete(synchronize_session=False)
-        db.query(RecruitmentGroup).filter(RecruitmentGroup.id.in_(group_ids)).delete(synchronize_session=False)
-
-    # 删除关联：教室配置、楼栋负责人
-    db.query(RecruitmentClassroom).filter(RecruitmentClassroom.recruitment_id == recruit_id).delete(synchronize_session=False)
-    db.query(BuildingSupervisor).filter(BuildingSupervisor.recruitment_id == recruit_id).delete(synchronize_session=False)
-
-    # 先删关联的报名记录
-    reg_ids = [rid for (rid,) in db.query(Registration.id).filter(Registration.recruitment_id == recruit_id).all()]
-    if reg_ids:
-        db.query(TrainingProgress).filter(TrainingProgress.registration_id.in_(reg_ids)).delete(synchronize_session=False)
-        db.query(TrainingQuestionAttempt).filter(TrainingQuestionAttempt.registration_id.in_(reg_ids)).delete(synchronize_session=False)
-    db.query(Registration).filter(Registration.recruitment_id == recruit_id).delete(synchronize_session=False)
-    # 再删招募
-    db.query(Recruitment).filter(Recruitment.id == recruit_id).delete(synchronize_session=False)
+    recruit = admin_write(request, db, recruit_id)
+    if grouping_started(db, recruit) or db.query(Registration).filter_by(recruitment_id=recruit_id).first():
+        raise HTTPException(409, "请归档已有人员或安排的考试")
+    audit(db, recruit_id, "删除空招募")
+    rc_ids = db.query(RecruitmentClassroom.id).filter_by(recruitment_id=recruit_id)
+    for model in (TaskProgress, AcceptanceRecord):
+        if db.query(model).filter(model.recruitment_classroom_id.in_(rc_ids)).first():
+            raise HTTPException(409, "存在历史记录，请归档")
+    db.query(RecruitmentClassroom).filter_by(recruitment_id=recruit_id).delete()
+    db.delete(recruit)
     db.commit()
     return {"code": 0, "msg": "删除成功"}
 
@@ -1812,7 +1674,7 @@ async def get_recruit_list(db: Session = Depends(get_db)):
 @app.get("/api/recruit/admin-list")
 async def get_admin_recruit_list(request: Request, db: Session = Depends(get_db)):
     check_admin_login(request)
-    recruits = db.query(Recruitment).all()
+    recruits = db.query(Recruitment).order_by(Recruitment.archived, Recruitment.id.desc()).all()
     if not recruits:
         return []
     recruit_ids = [r.id for r in recruits]
@@ -1826,7 +1688,8 @@ async def get_admin_recruit_list(request: Request, db: Session = Depends(get_db)
     result = []
     for r in recruits:
         count_val = counts.get(r.id, 0)
-        status = "已关闭" if not r.is_active else ("已截止" if r.end_time and now > r.end_time else "进行中")
+        status = ("已归档" if r.archived else "已截止" if r.end_time and now > r.end_time
+                  else "已满员" if count_val >= r.need_num else "已关闭" if not r.is_active else "进行中")
         classrooms_info = serialize_recruit_classrooms(r.id, db)
         total_exam_rooms = sum(len(c["exam_numbers"]) for c in classrooms_info)
         result.append({
@@ -1835,7 +1698,7 @@ async def get_admin_recruit_list(request: Request, db: Session = Depends(get_db)
             "need_num": r.need_num,
             "registered": count_val,
             "end_time": r.end_time.strftime("%Y-%m-%d %H:%M") if r.end_time else None,
-            "status": status,
+            "status": status, "active": r.is_active, "archived": r.archived,
             "qq_group": r.qq_group,
             "has_floor_supervisors": r.has_floor_supervisors,
             "training_required": bool(r.training_required),
@@ -1888,7 +1751,8 @@ async def view_registrations(request: Request, recruit_id: int, db: Session = De
             "has_experience": r.has_experience,
             "payment_required": recruit.new_workflow,
             "payment_completed": bool(r.bank_account),
-            "ip_address": r.ip_address,
+            "note": r.note or "", "bank_name": r.bank_name or "",
+            "masked": masked_card(r),
             "create_time": r.create_time.strftime("%Y-%m-%d %H:%M") if r.create_time else None,
             "answered_question_count": q_stats.get("answered_question_count", 0),
             "question_attempts": q_stats.get("question_attempts", 0),
@@ -1899,49 +1763,6 @@ async def view_registrations(request: Request, recruit_id: int, db: Session = De
     return rows
 
 
-@app.delete("/api/recruit/{recruit_id}/registrations/{reg_id}")
-async def delete_registration_by_admin(
-    request: Request,
-    recruit_id: int,
-    reg_id: int,
-    db: Session = Depends(get_db)
-):
-    check_admin_login(request)
-    check_csrf(request)
-
-    recruit = db.query(Recruitment).filter(Recruitment.id == recruit_id).first()
-    if not recruit:
-        raise HTTPException(404, "招募不存在")
-
-    reg = db.query(Registration).filter(
-        Registration.id == reg_id,
-        Registration.recruitment_id == recruit_id
-    ).first()
-    if not reg:
-        raise HTTPException(404, "报名记录不存在")
-
-    blockers = get_registration_delete_blockers(recruit, db)
-    if blockers:
-        raise HTTPException(
-            400,
-            f"该招募已进入后续流程（{'、'.join(blockers)}），不能删除报名记录。请先在后续流程中调整相关安排。"
-        )
-
-    db.query(VerifyCode).filter(VerifyCode.reg_id == reg.id).delete(synchronize_session=False)
-    db.query(TrainingProgress).filter(TrainingProgress.registration_id == reg.id).delete(synchronize_session=False)
-    db.query(TrainingQuestionAttempt).filter(TrainingQuestionAttempt.registration_id == reg.id).delete(synchronize_session=False)
-    db.delete(reg)
-    db.commit()
-
-    current_count = db.query(func.count(Registration.id)).filter(
-        Registration.recruitment_id == recruit.id
-    ).scalar()
-    can_reopen = not recruit.end_time or now_beijing() < recruit.end_time
-    hint = None
-    if not recruit.is_active and can_reopen and current_count < recruit.need_num:
-        hint = "当前报名人数未满，但招募仍处于关闭状态。如需继续招募，请在列表中手动开启。"
-
-    return {"code": 0, "msg": "报名记录已删除", "hint": hint}
 
 # 学生报名（新增QQ字段校验）
 @app.post("/api/reg")
@@ -1972,6 +1793,7 @@ async def student_register(
 
     ip = get_client_ip(request)
     
+    db.execute(text("BEGIN IMMEDIATE"))
     # 加行锁查询招募记录
     recruit = db.query(Recruitment).filter(Recruitment.id == recruitment_id).with_for_update().first()
     if not recruit:
@@ -2085,30 +1907,7 @@ async def payment_details(reg_id: int, request: Request, body: dict, db: Session
     return {"saved": True}
 
 
-@app.get("/api/admin/payment/{recruit_id}")
-async def export_payment(recruit_id: int, request: Request, db: Session = Depends(get_db)):
-    check_admin_login(request)
-    if not db.query(Recruitment).filter_by(id=recruit_id, new_workflow=True).first():
-        raise HTTPException(404, "该项目未启用收款补填")
-    from openpyxl import Workbook
-    cipher = payment_cipher()
-    workbook = Workbook()
-    sheet = workbook.active
-    sheet.append(["学号", "姓名", "开户网点", "银行卡号", "填写状态"])
-    for reg in db.query(Registration).filter_by(recruitment_id=recruit_id).order_by(Registration.id):
-        account = cipher.decrypt(reg.bank_account.encode()).decode() if reg.bank_account else ""
-        sheet.append([reg.student_id, reg.name, reg.bank_name or "", account, "已确认" if account else "待补填"])
-        for cell in sheet[sheet.max_row]:
-            cell.data_type = "s"
-    output = BytesIO()
-    workbook.save(output)
-    output.seek(0)
-    return StreamingResponse(output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                             headers={"Content-Disposition": f"attachment; filename=payment-{recruit_id}.xlsx",
-                                      "Cache-Control": "no-store"})
 
-
-# 查询我的报名记录（新增可取消标识+报名ID+QQ号）
 @app.post("/api/my-registrations")
 async def my_registrations(
     student_id: str = Form(...),
@@ -2174,7 +1973,8 @@ async def my_registrations(
                 "exam_name": recruit.exam_name,
                 "create_time": reg.create_time.strftime("%Y-%m-%d %H:%M"),
                 "status": "已报名",
-                "can_cancel": can_cancel,  # 新增可取消标识
+                "arrangement": student_assignment(db, recruit, reg.id),
+                "can_cancel": can_cancel and not grouping_started(db, recruit),  # 新增可取消标识
                 "qq": None if recruit.new_workflow else reg.qq,
                 "gender": reg.gender,
                 "qq_group": recruit.qq_group,  # 考务QQ群号
@@ -2200,6 +2000,8 @@ async def send_verify_code(
     recruit = db.query(Recruitment).filter(Recruitment.id == recruit_id).first()
     if not recruit:
         raise HTTPException(404, "招募记录不存在")
+    if reg.recruitment_id != recruit.id or grouping_started(db, recruit):
+        raise HTTPException(409, "分组已开始，请联系管理员调整")
     if not recruit.is_active or (recruit.end_time and now_beijing() > recruit.end_time):
         raise HTTPException(400, "该招募已截止，无法取消报名")
 
@@ -2232,6 +2034,7 @@ async def cancel_reg(
     db: Session = Depends(get_db)
 ):
     rate_limit(f"cancel_reg_{get_client_ip(request)}", max_requests=5, window=300)
+    db.execute(text("BEGIN IMMEDIATE"))
     db_code = db.query(VerifyCode).filter(
         VerifyCode.reg_id == reg_id,
         VerifyCode.is_used == False,
@@ -2248,6 +2051,8 @@ async def cancel_reg(
     recruit = db.query(Recruitment).filter(Recruitment.id == reg.recruitment_id).with_for_update().first()
     if not recruit:
         raise HTTPException(404, "招募记录不存在")
+    if reg.recruitment_id != recruit.id or grouping_started(db, recruit):
+        raise HTTPException(409, "分组已开始，请联系管理员调整")
     if not recruit.is_active or (recruit.end_time and now_beijing() > recruit.end_time):
         raise HTTPException(400, "该招募已截止，无法取消报名")
 
@@ -2255,86 +2060,11 @@ async def cancel_reg(
         db.query(TrainingProgress).filter(TrainingProgress.registration_id == reg.id).delete(synchronize_session=False)
         db.query(TrainingQuestionAttempt).filter(TrainingQuestionAttempt.registration_id == reg.id).delete(synchronize_session=False)
         db.delete(reg)
-        if not recruit.is_active:
-            current_count = db.query(func.count(Registration.id)).filter(Registration.recruitment_id == recruit.id).scalar()
-            if current_count < recruit.need_num:
-                recruit.is_active = True
+        db.query(VerifyCode).filter_by(reg_id=reg.id).delete()
 
     return {"code": 0, "msg": "取消报名成功"}
 
 # 导出 Excel（不变，新增QQ字段导出）
-@app.get("/api/export/{recruit_id}")
-async def export_excel(request: Request, recruit_id: int, db: Session = Depends(get_db)):
-    check_admin_login(request)
-    recruit = db.query(Recruitment).filter(Recruitment.id == recruit_id).first()
-    if not recruit:
-        raise HTTPException(404, "招募不存在")
-
-    regs = db.query(Registration).filter(Registration.recruitment_id == recruit_id).all()
-    if not regs:
-        raise HTTPException(400, "暂无报名数据")
-
-    progress_map = {
-        p.registration_id: p
-        for p in db.query(TrainingProgress).filter(
-            TrainingProgress.registration_id.in_([r.id for r in regs])
-        ).all()
-    }
-    question_stats = get_training_question_stats([r.id for r in regs], db)
-    active_question_count = len(get_active_training_questions(db))
-    data = []
-    for reg in regs:
-        training = serialize_training_progress(progress_map.get(reg.id))
-        if reg.quiz_result == "passed":
-            training.update(is_completed=True, training_status="答题通过，免看视频", progress_pct=100)
-        q_stats = question_stats.get(reg.id, {})
-        if not recruit.training_required:
-            training["training_status"] = "无需培训"
-            training["progress_pct"] = 100
-            training["watched_text"] = ""
-            training["last_active_at"] = ""
-            training["completed_at"] = ""
-            q_stats = {}
-        elif training["training_status"] != "答题通过，免看视频" and active_question_count and q_stats.get("answered_question_count", 0) < active_question_count:
-            training["is_completed"] = False
-            training["training_status"] = "学习中" if training["max_watched_seconds"] > 0 else "未开始"
-            training["completed_at"] = ""
-        data.append({
-            "学号": reg.student_id,
-            "姓名": reg.name,
-            "性别": "男" if reg.gender == "男" else "女",
-            "手机号": reg.phone,
-            "QQ号": reg.qq,  # 新增QQ号导出
-            "是否有经验": "有" if reg.has_experience else "无",   # ← 新增，友好显示
-            "IP地址": reg.ip_address,
-            "报名时间": reg.create_time.strftime("%Y-%m-%d %H:%M"),
-            "培训状态": training["training_status"],
-            "培训进度": f'{training["progress_pct"]}%',
-            "最远观看": training["watched_text"],
-            "最近学习时间": training["last_active_at"] or "",
-            "培训完成时间": training["completed_at"] or "",
-            "答对题目数": q_stats.get("answered_question_count", 0),
-            "答题次数": q_stats.get("question_attempts", 0),
-            "答错次数": q_stats.get("wrong_attempts", 0),
-        })
-
-    df = pd.DataFrame(data)
-    output = BytesIO()
-    with pd.ExcelWriter(output, engine='openpyxl') as writer:
-        df.to_excel(writer, index=False, sheet_name="报名列表")
-    output.seek(0)
-
-    safe_name = "".join(c for c in recruit.exam_name if c.isalnum() or c in " _-")[:50]
-    filename_utf8 = f"{safe_name}_{recruit_id}.xlsx"
-    filename_ascii = f"kaowu_{recruit_id}.xlsx"
-
-    headers = {
-        "Content-Disposition": f'attachment; filename="{filename_ascii}"; filename*=UTF-8\'\'{quote(filename_utf8)}',
-        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    }
-
-    return StreamingResponse(output, headers=headers, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-
 
 @app.get("/api/admin/training/overview")
 async def admin_training_overview(request: Request, recruit_id: int | None = None, db: Session = Depends(get_db)):
@@ -2549,6 +2279,10 @@ async def export_grouping_result_excel(request: Request, recruit_id: int, db: Se
         for row in ws.iter_rows():
             for cell in row:
                 cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        for row in ws:
+            for cell in row:
+                if cell.data_type == "f":
+                    cell.data_type = "s"
         for cell in ws[1]:
             cell.font = Font(bold=True)
 
@@ -3692,6 +3426,10 @@ async def invigilator_template(request: Request, template_type: str):
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
         df.to_excel(writer, index=False, sheet_name=sheet_name)
         ws = writer.book[sheet_name]
+        for row in ws:
+            for cell in row:
+                if cell.data_type == "f":
+                    cell.data_type = "s"
         for cell in ws[1]:
             cell.font = Font(bold=True)
             cell.alignment = Alignment(horizontal="center")
@@ -3840,6 +3578,10 @@ async def tool_seat_label_template(request: Request):
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
         df.to_excel(writer, index=False, sheet_name="座位贴名单")
         ws = writer.book["座位贴名单"]
+        for row in ws:
+            for cell in row:
+                if cell.data_type == "f":
+                    cell.data_type = "s"
         for cell in ws[1]:
             cell.font = Font(bold=True)
             cell.alignment = Alignment(horizontal="center")
@@ -4190,7 +3932,8 @@ async def toggle_classroom_enabled(
 
 
 @app.get("/api/recruit/{recruit_id}/classrooms")
-async def get_recruit_classrooms(recruit_id: int, db: Session = Depends(get_db)):
+async def get_recruit_classrooms(request: Request, recruit_id: int, db: Session = Depends(get_db)):
+    check_admin_login(request)
     """获取某个招募的考场配置"""
     recruit = db.query(Recruitment).filter(Recruitment.id == recruit_id).first()
     if not recruit:
@@ -4199,7 +3942,12 @@ async def get_recruit_classrooms(recruit_id: int, db: Session = Depends(get_db))
 
 
 @app.get("/api/recruit/{recruit_id}/manual-grouping-data")
-async def get_manual_grouping_data(recruit_id: int, db: Session = Depends(get_db)):
+async def get_manual_grouping_data(request: Request, recruit_id: int, db: Session = Depends(get_db)):
+    check_admin_login(request)
+    return grouping_snapshot(db, recruit_id)
+
+
+def grouping_snapshot(db, recruit_id):
     """获取手动分组所需全部数据"""
     recruit = db.query(Recruitment).filter(Recruitment.id == recruit_id).first()
     if not recruit:
@@ -4225,1152 +3973,378 @@ async def get_manual_grouping_data(recruit_id: int, db: Session = Depends(get_db
         RecruitmentGroup.recruitment_id == recruit_id
     ).all()
 
-    groups_data = []
-    for g in groups:
-        members = db.query(RecruitmentGroupMember).filter(
-            RecruitmentGroupMember.group_id == g.id
-        ).all()
-        member_ids = [m.registration_id for m in members]
-
-        classrooms = db.query(RecruitmentGroupClassroom).filter(
-            RecruitmentGroupClassroom.group_id == g.id
-        ).all()
-        rc_ids = [c.recruitment_classroom_id for c in classrooms]
-
-        groups_data.append({
-            "id": g.id,
-            "zone_name": g.zone_name,
-            "is_supervisor": g.is_supervisor,
-            "member_ids": member_ids,
-            "classroom_rc_ids": rc_ids,
-        })
-
-    rcs = db.query(RecruitmentClassroom).filter(
-        RecruitmentClassroom.recruitment_id == recruit_id
-    ).all()
-    classrooms_info = []
-    for rc in rcs:
-        cr = db.query(Classroom).filter(Classroom.id == rc.classroom_id).first()
-        if cr:
-            building = db.query(Building).filter(Building.id == cr.building_id).first()
-            classrooms_info.append({
-                "rc_id": rc.id,
-                "classroom_id": rc.classroom_id,
-                "name": cr.name,
-                "zone": detect_zone(cr.name, building.name if building else None) or "未分区",
-                "exam_count": 2 if rc.exam_mode == "double" else 1,
-            })
-
-    is_finalized = db.query(TaskProgress).join(
-        RecruitmentClassroom, TaskProgress.recruitment_classroom_id == RecruitmentClassroom.id
-    ).filter(
-        RecruitmentClassroom.recruitment_id == recruit_id
-    ).count() > 0
-
+    grouped = {g.id: {"id": g.id, "locked": g.locked, "member_ids": [], "classroom_rc_ids": []}
+               for g in sorted(groups, key=lambda g: g.id)}
+    for member in db.query(RecruitmentGroupMember).filter(
+            RecruitmentGroupMember.group_id.in_(grouped.keys())).order_by(RecruitmentGroupMember.id):
+        grouped[member.group_id]["member_ids"].append(member.registration_id)
+    for room in db.query(RecruitmentGroupClassroom).filter(
+            RecruitmentGroupClassroom.group_id.in_(grouped.keys())).order_by(RecruitmentGroupClassroom.id):
+        grouped[room.group_id]["classroom_rc_ids"].append(room.recruitment_classroom_id)
+    classrooms = [
+        {"rc_id": r["id"], "classroom_id": r["classroom_id"], "name": r["classroom_name"],
+         "zone": detect_zone(r["classroom_name"], r["building_name"]) or "未分区",
+         "exam_count": len(r["exam_numbers"])}
+        for r in serialize_recruit_classrooms(recruit_id, db)
+    ]
     return {
         "recruit_id": recruit_id,
         "general_supervisor_id": general,
         "supervisors": supervisors,
         "registrations": reg_list,
-        "groups": groups_data,
-        "classrooms": classrooms_info,
-        "is_finalized": is_finalized,
+        "groups": list(grouped.values()),
+        "classrooms": classrooms,
+        "is_finalized": recruit.published,
     }
 
 
-@app.put("/api/recruit/{recruit_id}/general-supervisor")
-async def set_general_supervisor(
-    request: Request, recruit_id: int,
-    registration_id: int | None = Form(None),
-    db: Session = Depends(get_db)
-):
-    """设置或移除总负责人"""
+def admin_write(request, db, rid):
     check_admin_login(request)
     check_csrf(request)
-    _check_not_finalized(recruit_id, db)
-
-    recruit = db.query(Recruitment).filter(Recruitment.id == recruit_id).first()
+    db.execute(text("BEGIN IMMEDIATE"))
+    recruit = db.get(Recruitment, rid)
     if not recruit:
-        raise HTTPException(404, "招募不存在")
-
-    if registration_id is not None and registration_id > 0:
-        reg = db.query(Registration).filter(
-            Registration.id == registration_id,
-            Registration.recruitment_id == recruit_id
-        ).first()
-        if not reg:
-            raise HTTPException(400, "该报名记录不存在或不在此招募中")
-
-    recruit.general_supervisor_id = registration_id if registration_id and registration_id > 0 else None
-    db.commit()
-    is_set = recruit.general_supervisor_id is not None
-    return {"code": 0, "msg": "总负责人已设置" if is_set else "总负责人已移除",
-            "general_supervisor_id": recruit.general_supervisor_id}
+        raise HTTPException(404, "考试不存在")
+    return recruit
 
 
-@app.put("/api/recruit/{recruit_id}/building-supervisors")
-async def set_building_supervisors(
-    request: Request, recruit_id: int,
-    db: Session = Depends(get_db)
-):
-    """批量设置楼栋负责人"""
+def decrypt_account(reg):
+    from cryptography.fernet import InvalidToken
+    try:
+        return payment_cipher().decrypt(reg.bank_account.encode()).decode()
+    except (ValueError, InvalidToken):
+        raise HTTPException(409, "收款信息无法读取，请核对收款密钥或重新录入")
+
+
+def masked_card(reg):
+    if not reg.bank_account:
+        return ""
+    try:
+        return "****" + decrypt_account(reg)[-4:]
+    except HTTPException:
+        return "无法读取"
+
+
+def fill_person(reg, data, require_card):
+    def field(key):
+        return str(data.get(key) or "").strip()
+
+    for key, label, size in (("student_id", "学号", 8), ("phone", "手机号", 11), ("qq", "QQ", 0)):
+        value = field(key)
+        if not value.isascii() or not value.isdigit() or len(value) > 20 or (size and len(value) != size):
+            raise HTTPException(400, f"{label}格式不正确")
+        setattr(reg, key, value)
+    if not 1 <= len(field("name")) <= 50 or field("gender") not in ("男", "女") or type(data.get("has_experience")) is not bool:
+        raise HTTPException(400, "请核对姓名、性别及经验")
+    reg.name, reg.gender = field("name"), field("gender")
+    reg.has_experience, reg.note = data["has_experience"], field("note")[:500]
+    card = "".join(field("bank_account").split())
+    if require_card or card or field("repeat") or field("bank_name"):
+        if card != "".join(field("repeat").split()) or not (card.isascii() and card.isdigit() and 8 <= len(card) <= 32):
+            raise HTTPException(400, "卡号应为 8 至 32 位数字且两次输入一致")
+        bank = field("bank_name")
+        if not 4 <= len(bank) <= 100 or not any(k in bank for k in ("支行", "分行", "营业部", "分理处", "支局", "网点", "分社")):
+            raise HTTPException(400, "请填写具体开户网点全称")
+        reg.bank_name = bank
+        reg.bank_account = payment_cipher().encrypt(card.encode()).decode()
+
+
+def retire_person(db, recruit, old, successor=None):
+    group_ids = db.query(RecruitmentGroup.id).filter_by(recruitment_id=recruit.id)
+    members = db.query(RecruitmentGroupMember).filter(
+        RecruitmentGroupMember.registration_id == old.id, RecruitmentGroupMember.group_id.in_(group_ids))
+    zones = db.query(BuildingSupervisor).filter_by(recruitment_id=recruit.id, registration_id=old.id)
+    general = recruit.general_supervisor_id == old.id
+    if successor:
+        members.update({"registration_id": successor.id}, synchronize_session=False)
+        zones.update({"registration_id": successor.id})
+        if general:
+            recruit.general_supervisor_id = successor.id
+    elif general or zones.first() or members.first():
+        raise HTTPException(409, "已安排人员请使用换人，或先解除其分组和职务")
+    for model in (TrainingProgress, TrainingQuestionAttempt):
+        db.query(model).filter_by(registration_id=old.id).delete()
+    db.query(VerifyCode).filter_by(reg_id=old.id).delete()
+    db.delete(old)
+
+
+@app.post("/api/recruit/{rid}/people")
+def change_people(rid: int, request: Request, body: dict, db: Session = Depends(get_db)):
+    recruit = admin_write(request, db, rid)
+    people = db.query(Registration).filter_by(recruitment_id=rid)
+    action = body.get("action")
+    if action in ("edit", "replace", "remove") and "base" in body and body["base"] != grouping_snapshot(db, rid):
+        raise HTTPException(409, "考试安排已变化，请刷新后重试")
+
+    def find(key):
+        person = people.filter_by(id=key).first()
+        if not person:
+            raise HTTPException(409, "名单已变化，请刷新")
+        return person
+    try:
+        if action == "remove":
+            ids = body.get("ids", [])
+            for key in ids:
+                retire_person(db, recruit, find(key))
+            audit(db, rid, "移除人员", ids=ids)
+        elif action in ("add", "edit", "replace"):
+            rows = body.get("rows", [])
+            if not rows or (action != "add" and len(rows) != 1):
+                raise HTTPException(400, "请检查人员数量")
+            if action == "add" and people.count() + len(rows) > recruit.need_num:
+                raise HTTPException(409, "超过招募名额，请先扩招")
+            for data in rows:
+                old = find(body.get("id")) if action != "add" else None
+                if action == "replace" and body.get("successor"):
+                    person = find(body["successor"])
+                    if (person == old or db.query(RecruitmentGroupMember).filter_by(registration_id=person.id).first()
+                        or db.query(BuildingSupervisor).filter_by(registration_id=person.id).first()
+                        or recruit.general_supervisor_id == person.id):
+                        raise HTTPException(409, "请选择未安排人员")
+                else:
+                    person = old if action == "edit" else Registration(recruitment_id=rid, ip_address=get_client_ip(request))
+                    fill_person(person, data, action == "replace" or (action == "add" and recruit.new_workflow))
+                    db.add(person)
+                    db.flush()
+                if action == "edit" and data.get("bank_account"):
+                    audit(db, rid, "修改收款信息", person=person.id)
+                if action == "replace":
+                    retire_person(db, recruit, old, person)
+                audit(db, rid, action, original=old.id if old else None, person=person.id,
+                      payment=bool(data.get("bank_account")))
+            if action == "add" and people.count() >= recruit.need_num:
+                recruit.is_active = False
+        else:
+            raise HTTPException(400, "未知操作")
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "学号或安排重复，未保存任何修改")
+    return {"msg": "人员名单已更新"}
+
+
+@app.get("/api/export/{recruit_id}")
+def export_excel(request: Request, recruit_id: int, ids: str = "", db: Session = Depends(get_db)):
     check_admin_login(request)
-    check_csrf(request)
-    _check_not_finalized(recruit_id, db)
-
-    body = await request.json()
-    supervisors = body.get("supervisors", [])
-
-    recruit = db.query(Recruitment).filter(Recruitment.id == recruit_id).first()
-    if not recruit:
-        raise HTTPException(404, "招募不存在")
-
-    db.query(BuildingSupervisor).filter(
-        BuildingSupervisor.recruitment_id == recruit_id
-    ).delete()
-
-    for sv in supervisors:
-        zone = sv.get("zone_name", "").strip()
-        reg_id = sv.get("registration_id")
-        if zone and reg_id:
-            db.add(BuildingSupervisor(
-                recruitment_id=recruit_id,
-                zone_name=zone,
-                registration_id=reg_id,
-            ))
-
-    db.commit()
-    return {"code": 0, "msg": "楼栋负责人已保存"}
-
-
-def _secure_shuffle(lst):
-    """Fisher-Yates shuffle using secrets module for true randomness."""
-    for i in range(len(lst) - 1, 0, -1):
-        j = secrets.randbelow(i + 1)
-        lst[i], lst[j] = lst[j], lst[i]
-
-
-def auto_group_members(registrations, excluded_ids):
-    """四人桶配对算法：尽量 2 人一组，经验混搭、性别混搭，允许落单。"""
-    buckets = {"exp_male": [], "exp_female": [], "new_male": [], "new_female": []}
-    for r in registrations:
-        if r.id in excluded_ids:
-            continue
-        exp = "exp" if r.has_experience else "new"
-        gender = "male" if r.gender == "男" else "female"
-        buckets[f"{exp}_{gender}"].append(r.id)
-
-    for key in buckets:
-        _secure_shuffle(buckets[key])
-
-    pairs = []
-
-    # Phase 1: 跨经验（最高优先级，不限性别）
-    all_exp = buckets["exp_male"] + buckets["exp_female"]
-    all_new = buckets["new_male"] + buckets["new_female"]
-    _secure_shuffle(all_exp)
-    _secure_shuffle(all_new)
-    used = set()
-    while all_exp and all_new:
-        pairs.append([all_exp.pop(), all_new.pop()])
-        used.add(pairs[-1][0])
-        used.add(pairs[-1][1])
-    # 从原始桶中移除已配对的
-    for key in buckets:
-        buckets[key] = [x for x in buckets[key] if x not in used]
-
-    # Phase 2: 同经验跨性别（次优先级）
-    for e in ("exp", "new"):
-        male_list = buckets[f"{e}_male"]
-        female_list = buckets[f"{e}_female"]
-        while male_list and female_list:
-            pairs.append([male_list.pop(), female_list.pop()])
-
-    # Phase 3: 剩余混合
-    remaining = []
-    for key in buckets:
-        remaining.extend(buckets[key])
-    _secure_shuffle(remaining)
-    while len(remaining) >= 2:
-        pairs.append([remaining.pop(), remaining.pop()])
-
-    # Phase 4: 落单
-    if remaining:
-        pairs.append([remaining.pop()])
-
-    # Post-process: random swaps ensure variety even with balanced buckets
-    if len(pairs) >= 2:
-        swaps = max(1, len(pairs) // 2)
-        for _ in range(swaps):
-            a = secrets.randbelow(len(pairs))
-            b = secrets.randbelow(len(pairs))
-            if a != b and pairs[a] and pairs[b]:
-                ai = secrets.randbelow(len(pairs[a]))
-                bi = secrets.randbelow(len(pairs[b]))
-                pairs[a][ai], pairs[b][bi] = pairs[b][bi], pairs[a][ai]
-
-    return pairs
-
-
-@app.post("/api/recruit/{recruit_id}/auto-group")
-async def auto_group(request: Request, recruit_id: int, db: Session = Depends(get_db)):
-    """自动分组：排除总负责人和楼栋负责人后，运行配对算法"""
-    check_admin_login(request)
-    check_csrf(request)
-    _check_not_finalized(recruit_id, db)
-
-    recruit = db.query(Recruitment).filter(Recruitment.id == recruit_id).first()
-    if not recruit:
-        raise HTTPException(404, "招募不存在")
-
-    excluded_ids = set()
-    if recruit.general_supervisor_id:
-        excluded_ids.add(recruit.general_supervisor_id)
-    for bs in db.query(BuildingSupervisor).filter(
-        BuildingSupervisor.recruitment_id == recruit_id
-    ).all():
-        excluded_ids.add(bs.registration_id)
-
-    regs = db.query(Registration).filter(
-        Registration.recruitment_id == recruit_id
-    ).all()
-    if excluded_ids:
-        regs = [r for r in regs if r.id not in excluded_ids]
+    from openpyxl import Workbook
+    query = db.query(Registration).filter_by(recruitment_id=recruit_id)
+    if ids:
+        query = query.filter(Registration.id.in_(ids.split(",")))
+    regs = query.order_by(Registration.id).all()
     if not regs:
-        raise HTTPException(400, "没有可分组的人员（所有人都已被指定为负责人）")
+        raise HTTPException(400, "暂无报名数据")
+    if ids and len(regs) != len(set(ids.split(","))):
+        raise HTTPException(409, "选中人员已变化，请重新选择")
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "人员信息"
+    sheet.append(["序号", "姓名", "学号", "性别", "手机号", "QQ号", "考务经验", "银行卡号", "开户网点"])
+    seen_cards, duplicates, missing = set(), 0, 0
+    for i, r in enumerate(regs, 1):
+        card = decrypt_account(r) if r.bank_account else ""
+        if not card or not r.bank_name:
+            missing += 1
+        elif card in seen_cards:
+            duplicates += 1
+        seen_cards.add(card)
+        sheet.append([i, r.name, r.student_id, r.gender, r.phone, r.qq, "有" if r.has_experience else "无", card, r.bank_name or ""])
+        for cell in sheet[i + 1][1:]:
+            cell.data_type = "s"
+            cell.number_format = "@"
+    sheet.freeze_panes = "A2"
+    for col, width in zip("ABCDEFGHI", [8, 16, 15, 8, 17, 16, 12, 26, 42]):
+        sheet.column_dimensions[col].width = width
+    output = BytesIO()
+    book.save(output)
+    output.seek(0)
+    audit(db, recruit_id, "导出人员信息", count=len(regs))
+    db.commit()
+    return StreamingResponse(output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"X-Roster-Issues": "1" if missing or duplicates else "0",
+                 "X-Roster-Warning": quote(f"共 {len(regs)} 人，收款缺失 {missing} 人，重复卡号 {duplicates} 条"),
+                 "Content-Disposition": f"attachment; filename=people-{recruit_id}.xlsx", "Cache-Control": "no-store"})
 
-    pairs = auto_group_members(regs, excluded_ids)
 
-    existing_ids = [
-        g.id for g in db.query(RecruitmentGroup).filter(
-            RecruitmentGroup.recruitment_id == recruit_id
-        ).all()
-    ]
-    if existing_ids:
-        db.query(RecruitmentGroupMember).filter(
-            RecruitmentGroupMember.group_id.in_(existing_ids)
-        ).delete(synchronize_session=False)
-        db.query(RecruitmentGroupClassroom).filter(
-            RecruitmentGroupClassroom.group_id.in_(existing_ids)
-        ).delete(synchronize_session=False)
-        db.query(RecruitmentGroup).filter(
-            RecruitmentGroup.id.in_(existing_ids)
-        ).delete(synchronize_session=False)
-    db.flush()
+@app.post("/api/recruit/{rid}/manage")
+def manage_recruit(rid: int, request: Request, body: dict, db: Session = Depends(get_db)):
+    recruit = admin_write(request, db, rid)
+    if "archive" in body:
+        recruit.archived = body["archive"] is True
+        recruit.is_active = False
+    else:
+        extra = body.get("extra", 0)
+        if type(extra) != int or extra < 0 or recruit.archived:
+            raise HTTPException(400, "请核对追加名额和归档状态")
+        recruit.need_num += extra
+        if body.get("end"):
+            try:
+                recruit.end_time = datetime.strptime(body["end"], "%Y-%m-%dT%H:%M")
+            except ValueError:
+                raise HTTPException(400, "截止时间格式错误")
+        if recruit.end_time and recruit.end_time <= now_beijing():
+            raise HTTPException(409, "请同时设置新的截止时间")
+        recruit.is_active = db.query(Registration).filter_by(recruitment_id=rid).count() < recruit.need_num
+    audit(db, rid, "调整招募", archived=recruit.archived, capacity=recruit.need_num)
+    db.commit()
+    return {"msg": "招募已更新"}
 
-    for pair in pairs:
-        group = RecruitmentGroup(recruitment_id=recruit_id)
+
+@app.get("/api/recruit/{rid}/events")
+def recruitment_events(rid: int, request: Request, db: Session = Depends(get_db)):
+    check_admin_login(request)
+    events = db.query(AdminEvent).filter_by(recruit_id=rid).order_by(AdminEvent.id.desc()).limit(200)
+    return [{"actor": e.actor, "time": e.created_at.strftime("%Y-%m-%d %H:%M"),
+             "action": e.action, "detail": json.loads(e.detail)} for e in events]
+
+
+def student_assignment(db, recruit, reg_id):
+    if not recruit.published:
+        return ""
+    data = grouping_snapshot(db, recruit.id)
+    names = {r["id"]: r["name"] for r in data["registrations"]}
+    result = []
+    if recruit.general_supervisor_id:
+        result.append("总负责人 " + names.get(recruit.general_supervisor_id, ""))
+    for i, group in enumerate(data["groups"], 1):
+        if reg_id not in group["member_ids"]:
+            continue
+        rooms = [r for r in data["classrooms"] if r["rc_id"] in group["classroom_rc_ids"]]
+        result += [f"第{i}组 " + "、".join(names.get(k, "") for k in group["member_ids"]),
+                   "教室 " + "、".join(r["name"] for r in rooms)]
+        for s in data["supervisors"]:
+            if s["zone_name"] in {r["zone"] for r in rooms}:
+                result.append(s["zone_name"] + "负责人 " + names.get(s["registration_id"], ""))
+    for s in data["supervisors"]:
+        if s["registration_id"] == reg_id:
+            result.append("负责 " + s["zone_name"])
+    return " ｜ ".join(result)
+
+
+@app.put("/api/recruit/{rid}/plan")
+def save_plan(rid: int, request: Request, body: dict, db: Session = Depends(get_db)):
+    recruit = admin_write(request, db, rid)
+    current = grouping_snapshot(db, rid)
+    if current != body.get("base"):
+        raise HTTPException(409, "人员或安排已有变化，请重新打开分组")
+    people = {r["id"] for r in current["registrations"]}
+    rooms = {r["rc_id"] for r in current["classrooms"]}
+    zones = {r["zone"] for r in current["classrooms"]}
+    general = body.get("general")
+    heads = body.get("heads", {})
+    groups = body.get("groups", [])
+    publish = body.get("publish") is True
+    if (general is not None and general not in people) or not set(heads) <= zones or not set(heads.values()) <= people:
+        raise HTTPException(400, "负责人或楼栋无效")
+    members, assigned = set(), set()
+    for g in groups:
+        for keys, allowed, used in ((g["member_ids"], people, members), (g["classroom_rc_ids"], rooms, assigned)):
+            if len(keys) != len(set(keys)) or used.intersection(keys) or not set(keys) <= allowed:
+                raise HTTPException(400, "人员或教室重复或不属于本次考试")
+            used.update(keys)
+        if publish and (not g["member_ids"] or (rooms and not g["classroom_rc_ids"])):
+            raise HTTPException(400, "存在空组或未安排教室的小组")
+    if publish and (not groups or rooms != assigned or people - members - {general} - set(heads.values())):
+        raise HTTPException(400, "请先为所有人员和教室安排分组或职务")
+    old = [g["id"] for g in current["groups"]]
+    for model in (RecruitmentGroupMember, RecruitmentGroupClassroom):
+        db.query(model).filter(model.group_id.in_(old)).delete(synchronize_session=False)
+    db.query(RecruitmentGroup).filter_by(recruitment_id=rid).delete()
+    db.query(BuildingSupervisor).filter_by(recruitment_id=rid).delete()
+    recruit.general_supervisor_id = general
+    recruit.published = publish
+    for zone, person in heads.items():
+        db.add(BuildingSupervisor(recruitment_id=rid, zone_name=zone, registration_id=person))
+    for g in groups:
+        group = RecruitmentGroup(recruitment_id=rid, locked=bool(g.get("locked")))
         db.add(group)
         db.flush()
-        for rid in pair:
-            db.add(RecruitmentGroupMember(group_id=group.id, registration_id=rid))
-
+        db.add_all(RecruitmentGroupMember(group_id=group.id, registration_id=k) for k in g["member_ids"])
+        db.add_all(RecruitmentGroupClassroom(group_id=group.id, recruitment_classroom_id=k) for k in g["classroom_rc_ids"])
+    audit(db, rid, "发布分组" if publish else "保存草稿", groups=len(groups))
     db.commit()
-    return {"code": 0, "msg": f"已自动分成 {len(pairs)} 组", "group_count": len(pairs)}
+    return grouping_snapshot(db, rid)
 
 
-@app.post("/api/recruit/{recruit_id}/groups")
-async def create_group(request: Request, recruit_id: int, db: Session = Depends(get_db)):
-    """创建新组"""
+def tutorial_path(db, key):
+    if not key:
+        return Path(TRAINING_VIDEO_PATH)
+    video = db.get(Tutorial, key)
+    if not video or not video.filename:
+        raise HTTPException(404, "没有本地视频")
+    return Path(DB_DIR) / "tutorials" / video.filename
+
+
+def tutorial_info(db, key):
+    video = db.get(Tutorial, key) if key else None
+    url = video.url if video else TRAINING_PUBLIC_VIDEO_URL
+    path = None if url else tutorial_path(db, key)
+    size = path.stat().st_size if path and path.is_file() else 0
+    return {"id": key or 0, "name": video.name if video else "原始培训视频",
+            "url": url, "available": bool(url or size), "size": size,
+            "duration": video.duration if video else TRAINING_VIDEO_DURATION_SECONDS}
+
+
+@app.get("/api/admin/tutorials")
+def tutorials(request: Request, db: Session = Depends(get_db)):
+    check_admin_login(request)
+    videos = [tutorial_info(db, k) for k in [0] + [i for (i,) in db.query(Tutorial.id).all()]]
+    return {"videos": videos, "default": db.query(Tutorial.id).filter_by(is_default=True).scalar() or 0,
+            "bindings": {r.id: r.tutorial_id or 0 for r in db.query(Recruitment)}}
+
+
+@app.get("/api/admin/tutorials/{key}")
+def preview_video(key: int, request: Request, db: Session = Depends(get_db)):
+    check_admin_login(request)
+    return stream_tutorial(request, tutorial_path(db, key))
+
+
+@app.post("/api/admin/tutorials")
+def add_tutorial(request: Request, duration: int = Form(...), url: str = Form(""),
+                 file: UploadFile | None = File(None), db: Session = Depends(get_db)):
     check_admin_login(request)
     check_csrf(request)
-    _check_not_finalized(recruit_id, db)
-
-    group = RecruitmentGroup(recruitment_id=recruit_id)
-    db.add(group)
+    if not 0 < duration <= 86400 or bool(url) == bool(file):
+        raise HTTPException(400, "请选择一个视频并填写正确时长")
+    if url:
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or "\\" in url:
+            raise HTTPException(400, "请输入 HTTPS 视频直链")
+        video = Tutorial(name=parsed.hostname + parsed.path[-100:], url=url, duration=duration)
+    else:
+        if file.file.read(12)[4:8] != b"ftyp":
+            raise HTTPException(400, "请选择有效的 MP4 文件")
+        file.file.seek(0)
+        directory = Path(DB_DIR) / "tutorials"
+        directory.mkdir(exist_ok=True)
+        name = uuid4().hex + ".mp4"
+        with (directory / name).open("xb") as target:
+            shutil.copyfileobj(file.file, target, length=1024 * 1024)
+        video = Tutorial(name=file.filename[:200], filename=name, duration=duration)
+    db.add(video)
     db.commit()
-    db.refresh(group)
-    return {"code": 0, "msg": "组已创建", "group_id": group.id}
+    return {"id": video.id}
 
 
-@app.delete("/api/recruit/{recruit_id}/groups/{group_id}")
-async def delete_group(request: Request, recruit_id: int, group_id: int, db: Session = Depends(get_db)):
-    """删除空组"""
+@app.put("/api/admin/tutorials/{key}")
+def use_tutorial(key: int, request: Request, body: dict, db: Session = Depends(get_db)):
     check_admin_login(request)
     check_csrf(request)
-    _check_not_finalized(recruit_id, db)
-
-    group = db.query(RecruitmentGroup).filter(
-        RecruitmentGroup.id == group_id,
-        RecruitmentGroup.recruitment_id == recruit_id
-    ).first()
-    if not group:
-        raise HTTPException(404, "组不存在")
-
-    members = db.query(RecruitmentGroupMember).filter(
-        RecruitmentGroupMember.group_id == group_id
-    ).count()
-    if members > 0:
-        raise HTTPException(400, "该组还有成员，请先移除所有成员再删除")
-
-    db.query(RecruitmentGroupClassroom).filter(
-        RecruitmentGroupClassroom.group_id == group_id
-    ).delete()
-    db.delete(group)
+    db.execute(text("BEGIN IMMEDIATE"))
+    rid = body.get("recruit_id")
+    if (key and not db.get(Tutorial, key)) or not tutorial_info(db, key)["available"]:
+        raise HTTPException(404, "视频不可用")
+    if rid:
+        recruit = db.get(Recruitment, rid)
+        if not recruit:
+            raise HTTPException(404, "考试不存在")
+        if db.query(TrainingProgress).join(Registration, Registration.id == TrainingProgress.registration_id).filter(
+                Registration.recruitment_id == rid).first():
+            raise HTTPException(409, "已有培训记录，保留原视频。可设置新招募默认视频。")
+        recruit.tutorial_id = key or None
+    else:
+        db.query(Tutorial).update({"is_default": False})
+        if key:
+            db.get(Tutorial, key).is_default = True
+    audit(db, rid, "设置培训视频", video=key)
     db.commit()
-    return {"code": 0, "msg": "组已删除"}
-
-
-@app.put("/api/recruit/{recruit_id}/groups/{group_id}/members")
-async def set_group_members(
-    request: Request, recruit_id: int, group_id: int,
-    db: Session = Depends(get_db)
-):
-    """设置组成员（全量替换）"""
-    check_admin_login(request)
-    check_csrf(request)
-    _check_not_finalized(recruit_id, db)
-
-    body = await request.json()
-    member_ids = body.get("member_ids", [])
-
-    group = db.query(RecruitmentGroup).filter(
-        RecruitmentGroup.id == group_id,
-        RecruitmentGroup.recruitment_id == recruit_id
-    ).first()
-    if not group:
-        raise HTTPException(404, "组不存在")
-
-    db.query(RecruitmentGroupMember).filter(
-        RecruitmentGroupMember.group_id == group_id
-    ).delete()
-    db.flush()
-
-    seen = set()
-    for rid in member_ids:
-        if rid in seen:
-            continue
-        seen.add(rid)
-        reg = db.query(Registration).filter(
-            Registration.id == rid,
-            Registration.recruitment_id == recruit_id
-        ).first()
-        if reg:
-            db.add(RecruitmentGroupMember(group_id=group_id, registration_id=rid))
-
-    db.commit()
-    return {"code": 0, "msg": "组成员已更新"}
-
-
-@app.put("/api/recruit/{recruit_id}/groups/classrooms")
-async def set_all_group_classrooms(
-    request: Request, recruit_id: int,
-    db: Session = Depends(get_db)
-):
-    """原子保存本次招募的全部组-教室分配。"""
-    check_admin_login(request)
-    check_csrf(request)
-    _check_not_finalized(recruit_id, db)
-
-    body = await request.json()
-    assignments = body.get("assignments", {})
-    if not isinstance(assignments, dict):
-        raise HTTPException(400, "教室分配格式错误")
-
-    groups = db.query(RecruitmentGroup).filter(
-        RecruitmentGroup.recruitment_id == recruit_id
-    ).all()
-    group_ids = {g.id for g in groups}
-
-    normalized = {}
-    assigned_rc_ids = set()
-    for raw_group_id, raw_rc_ids in assignments.items():
-        try:
-            group_id = int(raw_group_id)
-        except (TypeError, ValueError):
-            raise HTTPException(400, "工作组编号格式错误")
-        if group_id not in group_ids:
-            raise HTTPException(400, f"工作组不存在：{group_id}")
-        if not isinstance(raw_rc_ids, list):
-            raise HTTPException(400, f"第 {group_id} 组教室数据格式错误")
-
-        rc_ids = []
-        for raw_rc_id in raw_rc_ids:
-            try:
-                rc_id = int(raw_rc_id)
-            except (TypeError, ValueError):
-                raise HTTPException(400, "教室编号格式错误")
-            if rc_id in assigned_rc_ids:
-                raise HTTPException(400, f"教室被重复分配：{rc_id}")
-            assigned_rc_ids.add(rc_id)
-            rc_ids.append(rc_id)
-        normalized[group_id] = rc_ids
-
-    valid_rc_ids = {
-        rc_id for (rc_id,) in db.query(RecruitmentClassroom.id).filter(
-            RecruitmentClassroom.recruitment_id == recruit_id
-        ).all()
-    }
-    invalid_rc_ids = assigned_rc_ids - valid_rc_ids
-    if invalid_rc_ids:
-        raise HTTPException(400, f"教室不属于本次考试：{sorted(invalid_rc_ids)}")
-
-    db.query(RecruitmentGroupClassroom).filter(
-        RecruitmentGroupClassroom.group_id.in_(group_ids)
-    ).delete(synchronize_session=False)
-
-    for group_id, rc_ids in normalized.items():
-        for rc_id in rc_ids:
-            db.add(RecruitmentGroupClassroom(
-                group_id=group_id,
-                recruitment_classroom_id=rc_id,
-            ))
-
-    db.commit()
-    return {"code": 0, "msg": "教室分配已保存"}
-
-
-@app.put("/api/recruit/{recruit_id}/groups/{group_id}/classrooms")
-async def set_group_classrooms(
-    request: Request, recruit_id: int, group_id: int,
-    db: Session = Depends(get_db)
-):
-    """设置组负责的教室（全量替换，互斥检查）"""
-    check_admin_login(request)
-    check_csrf(request)
-    _check_not_finalized(recruit_id, db)
-
-    body = await request.json()
-    rc_ids = body.get("rc_ids", [])
-
-    group = db.query(RecruitmentGroup).filter(
-        RecruitmentGroup.id == group_id,
-        RecruitmentGroup.recruitment_id == recruit_id
-    ).first()
-    if not group:
-        raise HTTPException(404, "组不存在")
-
-    other_assigns = db.query(RecruitmentGroupClassroom).join(
-        RecruitmentGroup,
-        RecruitmentGroupClassroom.group_id == RecruitmentGroup.id
-    ).filter(
-        RecruitmentGroup.recruitment_id == recruit_id,
-        RecruitmentGroupClassroom.group_id != group_id,
-        RecruitmentGroupClassroom.recruitment_classroom_id.in_(rc_ids)
-    ).all()
-    if other_assigns:
-        taken_ids = [a.recruitment_classroom_id for a in other_assigns]
-        raise HTTPException(400, f"以下教室已被其他组占用：{taken_ids}")
-
-    db.query(RecruitmentGroupClassroom).filter(
-        RecruitmentGroupClassroom.group_id == group_id
-    ).delete()
-    db.flush()
-
-    for rcid in rc_ids:
-        rc = db.query(RecruitmentClassroom).filter(
-            RecruitmentClassroom.id == rcid,
-            RecruitmentClassroom.recruitment_id == recruit_id
-        ).first()
-        if rc:
-            db.add(RecruitmentGroupClassroom(group_id=group_id, recruitment_classroom_id=rcid))
-
-    db.commit()
-    return {"code": 0, "msg": "教室已分配"}
-
-
-def _check_not_finalized(recruit_id: int, db: Session):
-    """如果已经 finalize 过，抛出 400 错误"""
-    count = db.query(TaskProgress).join(
-        RecruitmentClassroom, TaskProgress.recruitment_classroom_id == RecruitmentClassroom.id
-    ).filter(
-        RecruitmentClassroom.recruitment_id == recruit_id
-    ).count()
-    if count > 0:
-        raise HTTPException(400, "分组已确认并生成了任务清单，不可再修改分组")
-
-
-@app.post("/api/recruit/{recruit_id}/finalize-grouping")
-async def finalize_grouping(request: Request, recruit_id: int, db: Session = Depends(get_db)):
-    """最终确认分组：初始化任务进度和验收记录"""
-    check_admin_login(request)
-    check_csrf(request)
-    _check_not_finalized(recruit_id, db)
-
-    groups = db.query(RecruitmentGroup).filter(
-        RecruitmentGroup.recruitment_id == recruit_id
-    ).count()
-    if groups == 0:
-        raise HTTPException(400, "还没有任何分组，请先创建分组")
-
-    all_groups = db.query(RecruitmentGroup).filter(
-        RecruitmentGroup.recruitment_id == recruit_id
-    ).order_by(RecruitmentGroup.id).all()
-    for idx, g in enumerate(all_groups, 1):
-        cnt = db.query(RecruitmentGroupMember).filter(
-            RecruitmentGroupMember.group_id == g.id
-        ).count()
-        if cnt == 0:
-            raise HTTPException(400, f"第{idx}组没有成员，请先分配人员")
-
-        room_cnt = db.query(RecruitmentGroupClassroom).filter(
-            RecruitmentGroupClassroom.group_id == g.id
-        ).count()
-        if room_cnt == 0:
-            raise HTTPException(400, f"第{idx}组没有分配教室，请先在「分配教室」中分配")
-
-    total_classrooms = db.query(func.count(RecruitmentClassroom.id)).filter(
-        RecruitmentClassroom.recruitment_id == recruit_id
-    ).scalar()
-    assigned_classrooms = db.query(func.count(RecruitmentGroupClassroom.id)).join(
-        RecruitmentGroup, RecruitmentGroupClassroom.group_id == RecruitmentGroup.id
-    ).filter(
-        RecruitmentGroup.recruitment_id == recruit_id
-    ).scalar()
-    if assigned_classrooms < total_classrooms:
-        raise HTTPException(400, f"还有 {total_classrooms - assigned_classrooms} 间教室未分配，请将所有教室分配到对应组后再确认")
-
-    init_task_progress(recruit_id, db)
-    init_acceptance_records(recruit_id, db)
-    return {"code": 0, "msg": "分组已确认，任务清单和验收记录已创建"}
-
-
-@app.get("/api/recruit/{recruit_id}/groups")
-async def get_groups(request: Request, recruit_id: int, db: Session = Depends(get_db)):
-    """获取某个招募的所有分组"""
-    check_admin_login(request)
-    groups = db.query(RecruitmentGroup).filter(
-        RecruitmentGroup.recruitment_id == recruit_id
-    ).order_by(RecruitmentGroup.id).all()
-
-    result = []
-    for g in groups:
-        members = db.query(Registration).join(
-            RecruitmentGroupMember,
-            RecruitmentGroupMember.registration_id == Registration.id
-        ).filter(RecruitmentGroupMember.group_id == g.id).all()
-
-        assigns = db.query(RecruitmentGroupClassroom).filter(
-            RecruitmentGroupClassroom.group_id == g.id
-        ).all()
-
-        classrooms_info = []
-        for ca in assigns:
-            rc = db.query(RecruitmentClassroom).filter(RecruitmentClassroom.id == ca.recruitment_classroom_id).first()
-            if rc:
-                cr = db.query(Classroom).filter(Classroom.id == rc.classroom_id).first()
-                classrooms_info.append({
-                    "rc_id": rc.id,
-                    "classroom_name": cr.name if cr else "未知",
-                    "exam_mode": rc.exam_mode,
-                    "exam_number_start": rc.exam_number_start,
-                })
-
-        result.append({
-            "id": g.id,
-            "zone_name": g.zone_name or "无分区",
-            "is_supervisor": g.is_supervisor,
-            "members": [{
-                "id": m.id,
-                "name": m.name,
-                "student_id": m.student_id,
-                "gender": m.gender,
-                "has_experience": m.has_experience,
-            } for m in members],
-            "classrooms": classrooms_info,
-        })
-
-    return {"code": 0, "data": result}
-
-
-@app.post("/api/recruit/{recruit_id}/init-tasks")
-async def init_tasks(request: Request, recruit_id: int, db: Session = Depends(get_db)):
-    """初始化布置清单任务（管理员手动触发）"""
-    check_admin_login(request)
-    check_csrf(request)
-    init_task_progress(recruit_id, db)
-    return {"code": 0, "msg": "任务初始化成功"}
-
-
-@app.post("/api/my-tasks")
-async def get_my_tasks(
-    student_id: str = Form(...),
-    phone: str = Form(...),
-    recruit_id: int = Form(None),
-    db: Session = Depends(get_db)
-):
-    """学生查看自己的布置任务"""
-    if not (student_id.isdigit() and len(student_id) == 8):
-        raise HTTPException(400, "学号格式错误")
-    if not (phone.isdigit() and len(phone) == 11):
-        raise HTTPException(400, "手机号格式错误")
-
-    reg_query = db.query(Registration).filter(
-        Registration.student_id == student_id,
-        Registration.phone == phone
-    )
-    if recruit_id:
-        reg_query = reg_query.filter(Registration.recruitment_id == recruit_id)
-    regs = reg_query.order_by(Registration.create_time.desc()).all()
-    if not regs:
-        raise HTTPException(404, "未找到报名记录")
-
-    result = []
-    for reg in regs:
-        recruit = db.query(Recruitment).filter(Recruitment.id == reg.recruitment_id).first()
-        member = db.query(RecruitmentGroupMember).join(
-            RecruitmentGroup,
-            RecruitmentGroupMember.group_id == RecruitmentGroup.id
-        ).filter(
-            RecruitmentGroupMember.registration_id == reg.id,
-            RecruitmentGroup.recruitment_id == reg.recruitment_id
-        ).first()
-
-        if not member:
-            continue
-
-        assignments = db.query(RecruitmentGroupClassroom).filter(
-            RecruitmentGroupClassroom.group_id == member.group_id
-        ).all()
-
-        for assign in assignments:
-            rc = db.query(RecruitmentClassroom).filter(RecruitmentClassroom.id == assign.recruitment_classroom_id).first()
-            if not rc:
-                continue
-            cr, zone_name = get_rc_classroom_and_zone(rc, db)
-            if not cr:
-                continue
-
-            tasks = db.query(TaskProgress).filter(
-                TaskProgress.recruitment_classroom_id == rc.id,
-                TaskProgress.task_type == "setup"
-            ).order_by(TaskProgress.id).all()
-
-            task_list = [{
-                "id": t.id,
-                "item_key": t.item_key,
-                "item_name": t.item_name,
-                "is_completed": t.is_completed,
-                "is_auto_skip": t.is_auto_skip,
-            } for t in tasks]
-
-            completed = sum(1 for t in tasks if t.is_completed)
-            total = sum(1 for t in tasks if not t.is_auto_skip)
-
-            result.append({
-                "recruit_id": reg.recruitment_id,
-                "exam_name": recruit.exam_name if recruit else "",
-                "rc_id": rc.id,
-                "classroom_name": cr.name,
-                "zone_name": zone_name,
-                "exam_numbers": [rc.exam_number_start, rc.exam_number_start + 1] if rc.exam_mode == "double" else [rc.exam_number_start],
-                "tasks": task_list,
-                "progress": f"{completed}/{total}",
-                "all_done": completed >= total,
-            })
-
-    return {"code": 0, "data": result, "msg": "暂无分组任务" if not result else ""}
-
-
-@app.post("/api/tasks/{task_id}/toggle")
-async def toggle_task(request: Request, task_id: int, db: Session = Depends(get_db)):
-    """切换任务项的完成状态"""
-    try:
-        body = await request.json()
-    except Exception:
-        body = {}
-    student_id = str(body.get("student_id", ""))
-    phone = str(body.get("phone", ""))
-
-    if not (student_id.isdigit() and len(student_id) == 8):
-        raise HTTPException(400, "学号格式错误")
-    if not (phone.isdigit() and len(phone) == 11):
-        raise HTTPException(400, "手机号格式错误")
-
-    task = db.query(TaskProgress).filter(TaskProgress.id == task_id).first()
-    if not task:
-        raise HTTPException(404, "任务不存在")
-    if task.is_auto_skip:
-        raise HTTPException(400, "自动跳过的任务不可操作")
-
-    rc = db.query(RecruitmentClassroom).filter(
-        RecruitmentClassroom.id == task.recruitment_classroom_id
-    ).first()
-    if not rc:
-        raise HTTPException(404, "考场不存在")
-
-    reg = find_registration_for_recruit(rc.recruitment_id, student_id, phone, db)
-    if not reg:
-        raise HTTPException(404, "未找到报名记录")
-    check_registration_can_toggle_task(reg, task, db)
-
-    task.is_completed = not task.is_completed
-    task.completed_at = now_beijing() if task.is_completed else None
-    db.commit()
-
-    return {"code": 0, "msg": "更新成功", "is_completed": task.is_completed}
-
-
-@app.get("/api/recruit/{recruit_id}/task-progress")
-async def get_task_progress(request: Request, recruit_id: int, db: Session = Depends(get_db)):
-    """管理员查看所有教室的进度"""
-    check_admin_login(request)
-
-    recruit = db.query(Recruitment).filter(Recruitment.id == recruit_id).first()
-    if not recruit:
-        raise HTTPException(404, "招募不存在")
-
-    groups = db.query(RecruitmentGroup).filter(
-        RecruitmentGroup.recruitment_id == recruit_id
-    ).all()
-
-    result = []
-    for g in groups:
-        assigns = db.query(RecruitmentGroupClassroom).filter(
-            RecruitmentGroupClassroom.group_id == g.id
-        ).all()
-
-        for assign in assigns:
-            rc = db.query(RecruitmentClassroom).filter(RecruitmentClassroom.id == assign.recruitment_classroom_id).first()
-            if not rc:
-                continue
-            cr, zone_name = get_rc_classroom_and_zone(rc, db)
-            if not cr:
-                continue
-
-            tasks = db.query(TaskProgress).filter(
-                TaskProgress.recruitment_classroom_id == rc.id,
-                TaskProgress.task_type == "setup"
-            ).all()
-
-            completed = sum(1 for t in tasks if t.is_completed)
-            total = sum(1 for t in tasks if not t.is_auto_skip)
-
-            result.append({
-                "classroom_name": cr.name,
-                "zone_name": zone_name,
-                "progress": f"{completed}/{total}",
-                "percent": int(completed / total * 100) if total > 0 else 0,
-                "all_done": completed >= total,
-            })
-
-    return {"code": 0, "data": result}
-
-
-@app.post("/api/recruit/{recruit_id}/classrooms/{rc_id}/submit-review")
-async def submit_for_review(
-    request: Request,
-    recruit_id: int,
-    rc_id: int,
-    db: Session = Depends(get_db)
-):
-    """小组提交验收（需学号+手机验证）"""
-    body = await request.json()
-    student_id = body.get("student_id", "")
-    phone = body.get("phone", "")
-
-    if not (student_id.isdigit() and len(student_id) == 8):
-        raise HTTPException(400, "学号格式错误")
-    if not (phone.isdigit() and len(phone) == 11):
-        raise HTTPException(400, "手机号格式错误")
-
-    reg = db.query(Registration).filter(
-        Registration.student_id == student_id,
-        Registration.phone == phone,
-        Registration.recruitment_id == recruit_id
-    ).first()
-    if not reg:
-        raise HTTPException(404, "未找到报名记录")
-
-    recruit = db.query(Recruitment).filter(Recruitment.id == recruit_id).first()
-    if not recruit:
-        raise HTTPException(404, "招募不存在")
-
-    rc = db.query(RecruitmentClassroom).filter(
-        RecruitmentClassroom.id == rc_id,
-        RecruitmentClassroom.recruitment_id == recruit_id
-    ).first()
-    if not rc:
-        raise HTTPException(404, "考场不存在")
-
-    assign = db.query(RecruitmentGroupClassroom).join(
-        RecruitmentGroup, RecruitmentGroupClassroom.group_id == RecruitmentGroup.id
-    ).filter(
-        RecruitmentGroupClassroom.recruitment_classroom_id == rc_id,
-        RecruitmentGroup.recruitment_id == recruit_id
-    ).first()
-    if not assign:
-        raise HTTPException(403, "你没有此考场的权限")
-
-    member = db.query(RecruitmentGroupMember).filter(
-        RecruitmentGroupMember.group_id == assign.group_id,
-        RecruitmentGroupMember.registration_id == reg.id
-    ).first()
-    if not member:
-        raise HTTPException(403, "你不是该考场所在组的成员")
-
-    tasks = db.query(TaskProgress).filter(
-        TaskProgress.recruitment_classroom_id == rc_id,
-        TaskProgress.task_type == "setup"
-    ).all()
-    completed = sum(1 for t in tasks if t.is_completed)
-    total = sum(1 for t in tasks if not t.is_auto_skip)
-    if completed < total:
-        raise HTTPException(400, f"还有 {total - completed} 项任务未完成")
-
-    record = db.query(AcceptanceRecord).filter(
-        AcceptanceRecord.recruitment_classroom_id == rc_id
-    ).first()
-    if not record:
-        record = AcceptanceRecord(recruitment_classroom_id=rc_id)
-        db.add(record)
-
-    if record.status == "passed":
-        raise HTTPException(400, "该考场已验收通过")
-    if record.status == "sealed":
-        raise HTTPException(400, "该考场已封门，不可操作")
-
-    record.status = "submitted" if recruit.has_floor_supervisors else "passed"
-    record.note = None
-    db.commit()
-    msg = "已提交验收" if recruit.has_floor_supervisors else "已提交验收并自动通过"
-    return {"code": 0, "msg": msg}
-
-
-@app.get("/api/recruit/{recruit_id}/acceptance/supervisor")
-async def supervisor_acceptance_panel(
-    request: Request,
-    recruit_id: int,
-    student_id: str = "",
-    phone: str = "",
-    db: Session = Depends(get_db)
-):
-    """楼栋负责人查看自己楼栋的验收面板"""
-    if not (student_id.isdigit() and len(student_id) == 8):
-        raise HTTPException(400, "学号格式错误")
-    if not (phone.isdigit() and len(phone) == 11):
-        raise HTTPException(400, "手机号格式错误")
-
-    reg = db.query(Registration).filter(
-        Registration.student_id == student_id,
-        Registration.phone == phone,
-        Registration.recruitment_id == recruit_id
-    ).first()
-    if not reg:
-        raise HTTPException(404, "未找到报名记录")
-
-    bs = db.query(BuildingSupervisor).filter(
-        BuildingSupervisor.recruitment_id == recruit_id,
-        BuildingSupervisor.registration_id == reg.id
-    ).first()
-    if not bs:
-        raise HTTPException(403, "你不是楼栋负责人")
-
-    zone_name = bs.zone_name
-    assigns = db.query(RecruitmentGroupClassroom).join(
-        RecruitmentGroup, RecruitmentGroupClassroom.group_id == RecruitmentGroup.id
-    ).filter(
-        RecruitmentGroup.recruitment_id == recruit_id
-    ).all()
-
-    result = []
-    for assign in assigns:
-        rc = db.query(RecruitmentClassroom).filter(RecruitmentClassroom.id == assign.recruitment_classroom_id).first()
-        if not rc:
-            continue
-        cr, rc_zone = get_rc_classroom_and_zone(rc, db)
-        if not cr:
-            continue
-        if rc_zone != zone_name:
-            continue
-
-        record = db.query(AcceptanceRecord).filter(
-            AcceptanceRecord.recruitment_classroom_id == rc.id
-        ).first()
-
-        members = db.query(Registration).join(
-            RecruitmentGroupMember,
-            RecruitmentGroupMember.registration_id == Registration.id
-        ).filter(RecruitmentGroupMember.group_id == assign.group_id).all()
-
-        result.append({
-            "rc_id": rc.id,
-            "classroom_name": cr.name,
-            "group_members": [{"name": m.name, "gender": m.gender} for m in members],
-            "status": record.status if record else "pending",
-            "note": record.note if record else "",
-        })
-
-    return {"code": 0, "data": result, "zone_name": zone_name}
-
-
-@app.post("/api/acceptance/{rc_id}/review")
-async def review_classroom(
-    request: Request,
-    rc_id: int,
-    db: Session = Depends(get_db)
-):
-    """楼栋负责人/管理员验收或驳回"""
-    body = await request.json()
-    action = body.get("action", "")
-    note = body.get("note", "")
-    student_id = str(body.get("student_id", ""))
-    phone = str(body.get("phone", ""))
-
-    if action not in ("pass", "reject"):
-        raise HTTPException(400, "操作无效")
-    if action == "reject" and not note.strip():
-        raise HTTPException(400, "驳回必须填写原因")
-
-    record = db.query(AcceptanceRecord).filter(
-        AcceptanceRecord.recruitment_classroom_id == rc_id
-    ).first()
-    if not record:
-        raise HTTPException(404, "验收记录不存在")
-    if record.status == "sealed":
-        raise HTTPException(400, "已封门，不可操作")
-    if record.status != "submitted":
-        raise HTTPException(400, "该考场尚未提交验收")
-
-    rc = db.query(RecruitmentClassroom).filter(RecruitmentClassroom.id == rc_id).first()
-    if not rc:
-        raise HTTPException(404, "考场不存在")
-    recruit = db.query(Recruitment).filter(Recruitment.id == rc.recruitment_id).first()
-    if not recruit:
-        raise HTTPException(404, "招募不存在")
-
-    is_admin = False
-    if not student_id and not phone:
-        check_admin_login(request)
-        check_csrf(request)
-        is_admin = True
-
-    if not is_admin:
-        if not (student_id.isdigit() and len(student_id) == 8):
-            raise HTTPException(400, "学号格式错误")
-        if not (phone.isdigit() and len(phone) == 11):
-            raise HTTPException(400, "手机号格式错误")
-        if not recruit.has_floor_supervisors:
-            raise HTTPException(403, "该招募不需要楼栋负责人验收")
-
-        reg = find_registration_for_recruit(recruit.id, student_id, phone, db)
-        if not reg:
-            raise HTTPException(404, "未找到报名记录")
-
-        _, rc_zone = get_rc_classroom_and_zone(rc, db)
-        bs = db.query(BuildingSupervisor).filter(
-            BuildingSupervisor.recruitment_id == recruit.id,
-            BuildingSupervisor.registration_id == reg.id,
-            BuildingSupervisor.zone_name == rc_zone
-        ).first()
-        if not bs:
-            raise HTTPException(403, "你不是该楼栋负责人")
-
-    record.status = "rejected" if action == "reject" else "passed"
-    record.note = note.strip() if note.strip() else None
-    db.commit()
-    return {"code": 0, "msg": "操作成功"}
-
-
-@app.post("/api/recruit/{recruit_id}/acceptance/seal")
-async def seal_all(request: Request, recruit_id: int, db: Session = Depends(get_db)):
-    """总负责人确认封门"""
-    check_admin_login(request)
-    check_csrf(request)
-
-    records = db.query(AcceptanceRecord).join(
-        RecruitmentClassroom,
-        AcceptanceRecord.recruitment_classroom_id == RecruitmentClassroom.id
-    ).filter(
-        RecruitmentClassroom.recruitment_id == recruit_id
-    ).all()
-
-    not_passed = [r for r in records if r.status != "passed" and r.status != "sealed"]
-    if not_passed:
-        raise HTTPException(400, f"还有 {len(not_passed)} 间教室未通过验收")
-
-    for r in records:
-        r.status = "sealed"
-
-    db.commit()
-    return {"code": 0, "msg": "全部封门完成"}
-
-
-@app.get("/api/recruit/{recruit_id}/acceptance/overview")
-async def acceptance_overview(request: Request, recruit_id: int, db: Session = Depends(get_db)):
-    """管理员查看验收总览"""
-    check_admin_login(request)
-
-    groups = db.query(RecruitmentGroup).filter(
-        RecruitmentGroup.recruitment_id == recruit_id
-    ).all()
-
-    result = []
-    for g in groups:
-        assigns = db.query(RecruitmentGroupClassroom).filter(
-            RecruitmentGroupClassroom.group_id == g.id
-        ).all()
-
-        for assign in assigns:
-            rc = db.query(RecruitmentClassroom).filter(RecruitmentClassroom.id == assign.recruitment_classroom_id).first()
-            if not rc:
-                continue
-            cr, zone_name = get_rc_classroom_and_zone(rc, db)
-            if not cr:
-                continue
-
-            record = db.query(AcceptanceRecord).filter(
-                AcceptanceRecord.recruitment_classroom_id == rc.id
-            ).first()
-
-            members = db.query(Registration).join(
-                RecruitmentGroupMember,
-                RecruitmentGroupMember.registration_id == Registration.id
-            ).filter(RecruitmentGroupMember.group_id == g.id).all()
-
-            result.append({
-                "rc_id": rc.id,
-                "classroom_name": cr.name,
-                "zone_name": zone_name,
-                "members": [m.name for m in members],
-                "status": record.status if record else "pending",
-                "note": record.note if record else "",
-            })
-
-    return {"code": 0, "data": result}
-
-
-@app.post("/api/recruit/{recruit_id}/init-recovery")
-async def init_recovery(request: Request, recruit_id: int, db: Session = Depends(get_db)):
-    """开启恢复阶段"""
-    check_admin_login(request)
-    check_csrf(request)
-
-    recruit = db.query(Recruitment).filter(Recruitment.id == recruit_id).first()
-    if not recruit:
-        raise HTTPException(404, "招募不存在")
-
-    records = db.query(AcceptanceRecord).join(
-        RecruitmentClassroom,
-        AcceptanceRecord.recruitment_classroom_id == RecruitmentClassroom.id
-    ).filter(RecruitmentClassroom.recruitment_id == recruit_id).all()
-
-    not_sealed = [r for r in records if r.status != "sealed"]
-    if not_sealed:
-        raise HTTPException(400, f"还有 {len(not_sealed)} 间教室未封门，不能开启恢复")
-
-    init_recovery_tasks(recruit_id, db)
-    return {"code": 0, "msg": "恢复任务已创建"}
-
-
-@app.post("/api/my-recovery-tasks")
-async def get_my_recovery_tasks(
-    student_id: str = Form(...),
-    phone: str = Form(...),
-    recruit_id: int = Form(None),
-    db: Session = Depends(get_db)
-):
-    """学生查看自己的恢复任务"""
-    if not (student_id.isdigit() and len(student_id) == 8):
-        raise HTTPException(400, "学号格式错误")
-    if not (phone.isdigit() and len(phone) == 11):
-        raise HTTPException(400, "手机号格式错误")
-
-    reg_query = db.query(Registration).filter(
-        Registration.student_id == student_id,
-        Registration.phone == phone
-    )
-    if recruit_id:
-        reg_query = reg_query.filter(Registration.recruitment_id == recruit_id)
-    regs = reg_query.order_by(Registration.create_time.desc()).all()
-    if not regs:
-        raise HTTPException(404, "未找到报名记录")
-
-    result = []
-    for reg in regs:
-        recruit = db.query(Recruitment).filter(Recruitment.id == reg.recruitment_id).first()
-        member = db.query(RecruitmentGroupMember).join(
-            RecruitmentGroup,
-            RecruitmentGroupMember.group_id == RecruitmentGroup.id
-        ).filter(
-            RecruitmentGroupMember.registration_id == reg.id,
-            RecruitmentGroup.recruitment_id == reg.recruitment_id
-        ).first()
-
-        if not member:
-            continue
-
-        assignments = db.query(RecruitmentGroupClassroom).filter(
-            RecruitmentGroupClassroom.group_id == member.group_id
-        ).all()
-
-        for assign in assignments:
-            rc = db.query(RecruitmentClassroom).filter(RecruitmentClassroom.id == assign.recruitment_classroom_id).first()
-            if not rc:
-                continue
-            cr, zone_name = get_rc_classroom_and_zone(rc, db)
-            if not cr:
-                continue
-
-            tasks = db.query(TaskProgress).filter(
-                TaskProgress.recruitment_classroom_id == rc.id,
-                TaskProgress.task_type == "recovery"
-            ).order_by(TaskProgress.id).all()
-
-            if not tasks:
-                continue
-
-            task_list = [{
-                "id": t.id,
-                "item_key": t.item_key,
-                "item_name": t.item_name,
-                "is_completed": t.is_completed,
-            } for t in tasks]
-
-            completed = sum(1 for t in tasks if t.is_completed)
-            total = len(tasks)
-
-            result.append({
-                "recruit_id": reg.recruitment_id,
-                "exam_name": recruit.exam_name if recruit else "",
-                "rc_id": rc.id,
-                "classroom_name": cr.name,
-                "zone_name": zone_name,
-                "tasks": task_list,
-                "progress": f"{completed}/{total}",
-                "all_done": completed >= total,
-            })
-
-    return {"code": 0, "data": result}
-
-
-@app.get("/api/recruit/{recruit_id}/recovery-progress")
-async def get_recovery_progress(request: Request, recruit_id: int, db: Session = Depends(get_db)):
-    """管理员查看恢复进度"""
-    check_admin_login(request)
-
-    groups = db.query(RecruitmentGroup).filter(
-        RecruitmentGroup.recruitment_id == recruit_id
-    ).all()
-
-    result = []
-    for g in groups:
-        assigns = db.query(RecruitmentGroupClassroom).filter(
-            RecruitmentGroupClassroom.group_id == g.id
-        ).all()
-
-        for assign in assigns:
-            rc = db.query(RecruitmentClassroom).filter(RecruitmentClassroom.id == assign.recruitment_classroom_id).first()
-            if not rc:
-                continue
-            cr, zone_name = get_rc_classroom_and_zone(rc, db)
-            if not cr:
-                continue
-
-            tasks = db.query(TaskProgress).filter(
-                TaskProgress.recruitment_classroom_id == rc.id,
-                TaskProgress.task_type == "recovery"
-            ).all()
-
-            completed = sum(1 for t in tasks if t.is_completed)
-            total = len(tasks)
-
-            result.append({
-                "classroom_name": cr.name,
-                "zone_name": zone_name,
-                "progress": f"{completed}/{total}",
-                "percent": int(completed / total * 100) if total > 0 else 0,
-                "all_done": completed >= total,
-            })
-
-    return {"code": 0, "data": result}
+    return {"msg": "已应用视频"}

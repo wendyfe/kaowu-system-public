@@ -1,0 +1,28 @@
+#workspace,#entry{border:0;color:#193244;background:#f4f7fb;border-radius:16px;padding:22px;box-shadow:0 16px 60px #15345040}
+#workspace{width:100vw;height:100dvh;max-width:none;max-height:none;border-radius:0;overflow:auto}
+#entry{width:min(620px,96vw);max-height:92dvh}
+#entry::backdrop{background:#12254480}
+body:has(dialog[open]){overflow:hidden}
+#workspace header,.kwbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
+#workspace header{position:sticky;top:-22px;background:#f4f7fb;z-index:4;padding:12px 0}
+#workspace header strong{margin-right:auto;font-size:1.2rem}
+.kwbar :is(input,select),#recruitTable select{width:auto;max-width:100%}
+#workspace main{background:white;border-radius:12px;padding:14px;overflow:auto}
+#workspace td,#workspace th{white-space:nowrap;padding:.65rem;text-align:left}
+#workspace button,#entry button,#recruitTable button{white-space:nowrap}
+#entry form{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#entry :is(h4,footer,p,textarea,.wide){grid-column:1/-1}
+#entry footer{display:flex;justify-content:end;gap:8px;background:none;padding:8px 0}
+#workspace .board{display:grid;grid-template-columns:260px minmax(0,1fr);gap:18px;overflow:visible}
+.board aside{position:sticky;top:75px;align-self:start;overflow:auto;max-height:78vh}
+.kwgroups{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,335px),1fr));gap:12px;align-content:start}
+.kwgroup{padding:14px;border:1px solid #dbe4ed;border-radius:12px}
+.kwgroup.active{background:#edf6ff;border-color:#4488ce}
+.kwgroup.warn{border-left:4px solid #e6a326}
+.kwperson{display:flex;align-items:center;gap:5px;padding:5px 0;border-bottom:1px solid #eaf0f6}
+.kwperson span{flex:1;cursor:grab}
+.kwroom{margin:3px;padding:4px 8px;border-radius:6px;background:#e8f5f2;border:0;color:#126557}
+#recruitTable td:last-child{min-width:220px}
+@media(max-width:700px){#workspace .board{display:block}.board aside{position:static;max-height:30vh}#workspace{padding:12px}#workspace header{position:static}}
+
+#publishBox.collapse:not(.show){display:none!important}

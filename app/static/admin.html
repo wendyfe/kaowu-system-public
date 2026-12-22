@@ -378,44 +378,6 @@
         </div>
     </div>
 
-    <!-- 查看报名名单弹窗 -->
-    <div class="modal fade" id="viewRegistrationsModal" tabindex="-1">
-        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="viewRegTitle">报名名单</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body">
-                    <div class="table-responsive">
-                        <table class="table table-hover align-middle" id="viewRegTable">
-                            <thead>
-                                <tr>
-                                    <th>学号</th>
-                                    <th>姓名</th>
-                                    <th>性别</th>
-                                    <th>手机号</th>
-                                    <th>QQ号</th>
-                                    <th>经验</th>
-                                    <th>报名时间</th>
-                                    <th>IP地址</th>
-                                    <th>培训进度</th>
-                                    <th>操作</th>
-                                </tr>
-                            </thead>
-                            <tbody></tbody>
-                        </table>
-                    </div>
-                    <div id="viewRegEmpty" class="text-center py-4 text-muted" style="display:none;">暂无报名记录</div>
-                </div>
-                <div class="modal-footer">
-                    <a id="paymentExportBtn" class="btn btn-sm btn-outline-success" hidden>导出结算信息</a>
-                    <a id="viewRegExportBtn" href="#" class="btn btn-sm btn-outline-primary">导出Excel</a>
-                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">关闭</button>
-                </div>
-            </div>
-        </div>
-    </div>
 
     <!-- 编辑招募侧滑面板 -->
     <div class="offcanvas offcanvas-end" tabindex="-1" id="editOffcanvas">
@@ -504,7 +466,7 @@
                 <button class="nav-link active" id="recruit-tab" data-bs-toggle="tab" data-bs-target="#recruit-panel" type="button">招募管理</button>
             </li>
             <li class="nav-item" role="presentation">
-                <button class="nav-link" id="training-tab" data-bs-toggle="tab" data-bs-target="#training-panel" type="button">培训进度</button>
+                <button class="nav-link" id="training-tab" data-bs-toggle="tab" data-bs-target="#training-panel" type="button">培训管理</button>
             </li>
             <li class="nav-item" role="presentation">
                 <button class="nav-link" id="classroom-tab" data-bs-toggle="tab" data-bs-target="#classroom-panel" type="button">教室管理</button>
@@ -521,8 +483,13 @@
             <div class="content-wrapper">
                 <div class="container mt-5 mb-5">
 
-                    <!-- 发布新招募 -->
-                <div class="card p-5 mb-4">
+                <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+                    <input id="examSearch" class="form-control w-auto" placeholder="搜索考试名称">
+                    <select id="examStatus" class="form-select w-auto"><option value="">当前考试</option><option>进行中</option><option>已满员</option><option>已截止</option><option>已关闭</option><option>已归档</option><option>全部</option></select>
+                    <button class="btn btn-outline-secondary" onclick="loadRecruitList()">刷新</button>
+                    <button class="btn btn-primary ms-auto" data-bs-toggle="collapse" data-bs-target="#publishBox">＋ 发布新招募</button>
+                </div>
+                <div class="collapse card p-4 mb-4" id="publishBox">
             <h3 class="mb-4">发布新招募</h3>
             <form id="addRecruitForm">
                 <div class="row g-4">
@@ -560,14 +527,14 @@
                         <input type="hidden" name="exam_modes" id="publishExamModes">
                     </div>
                 </div>
-                <!-- 验收配置 -->
+                <!-- 人员与培训 -->
                 <div class="row mt-4 pt-3 border-top">
                     <div class="col-md-6">
-                        <h5 class="mb-3">验收配置</h5>
+                        <h5 class="mb-3">人员与培训</h5>
                         <div class="form-check">
                             <input type="checkbox" class="form-check-input" name="has_floor_supervisors" id="publishHasFloorSupervisors" value="true">
                             <label class="form-check-label" for="publishHasFloorSupervisors">需要楼栋负责人（大考建议勾选，小考可跳过）</label>
-                            <div class="form-text">勾选后验收流程包含楼栋负责人检查环节</div>
+                            <div class="form-text">可在分组时指定各楼栋负责人</div>
                         </div>
                     </div>
                     <div class="col-md-6 mt-3 mt-md-0">
@@ -590,7 +557,7 @@
 
         <!-- 招募列表 -->
         <div class="card p-5">
-            <h3 class="mb-4">已发布招募列表</h3>
+            <h4 id="examSummary" class="mb-4"></h4>
             <div class="row">
                 <div class="col-12">
             <div class="table-responsive">
@@ -632,6 +599,7 @@
                     </div>
                 </div>
                 <div class="card p-4 mb-4">
+                    <div id="videoAdmin" class="mb-4 border-bottom pb-3"></div>
                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
                         <h4 class="mb-0">视频节点题</h4>
                         <div class="d-flex gap-2">
@@ -1453,90 +1421,9 @@
         </div>
     </div>
 
-    <!-- 分组排班弹窗 -->
-    <div class="modal fade" id="groupingModal" tabindex="-1">
-        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="groupingModalTitle">分组排班</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body">
-                    <ul class="nav nav-tabs mb-3" id="groupingTabs" role="tablist">
-                        <li class="nav-item"><button class="nav-link active" id="tab-general-tab" data-bs-toggle="tab" data-bs-target="#tab-general" type="button">①总负责人</button></li>
-                        <li class="nav-item"><button class="nav-link" id="tab-supervisor-tab" data-bs-toggle="tab" data-bs-target="#tab-supervisor" type="button">②楼栋负责人</button></li>
-                        <li class="nav-item"><button class="nav-link" id="tab-groups-tab" data-bs-toggle="tab" data-bs-target="#tab-groups" type="button">③拖拽分组</button></li>
-                        <li class="nav-item"><button class="nav-link" id="tab-classrooms-tab" data-bs-toggle="tab" data-bs-target="#tab-classrooms" type="button">④分配教室</button></li>
-                        <li class="nav-item"><button class="nav-link" id="tab-result-tab" data-bs-toggle="tab" data-bs-target="#tab-result" type="button">⑤分组结果查询</button></li>
-                    </ul>
-                    <div class="tab-content">
-                        <div class="tab-pane fade show active" id="tab-general">
-                            <div id="tabGeneralContent"><div class="text-center py-4 text-muted">加载中...</div></div>
-                        </div>
-                        <div class="tab-pane fade" id="tab-supervisor">
-                            <div id="tabSupervisorContent"><div class="text-center py-4 text-muted">加载中...</div></div>
-                        </div>
-                        <div class="tab-pane fade" id="tab-groups">
-                            <div id="tabGroupsContent"><div class="text-center py-4 text-muted">加载中...</div></div>
-                        </div>
-                        <div class="tab-pane fade" id="tab-classrooms">
-                            <div id="tabClassroomsContent"><div class="text-center py-4 text-muted">加载中...</div></div>
-                        </div>
-                        <div class="tab-pane fade" id="tab-result">
-                            <div id="tabResultContent"><div class="text-center py-4 text-muted">加载中...</div></div>
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button id="btnSaveTab1" class="btn" style="background:#198754;color:#fff;border:none;border-radius:8px;padding:0.6rem 1.5rem;display:none" onclick="saveGeneralSupervisorAndNext()">💾 保存并进入步骤②</button>
-                    <button id="btnSaveTab2" class="btn" style="background:#198754;color:#fff;border:none;border-radius:8px;padding:0.6rem 1.5rem;display:none" onclick="saveBuildingSupervisorsAndNext()">💾 保存并进入步骤③</button>
-                    <button id="btnSaveTab3" class="btn" style="background:#198754;color:#fff;border:none;border-radius:8px;padding:0.6rem 1.5rem;display:none" onclick="saveGroupsAndNext()">💾 保存并进入步骤④</button>
-                    <button id="btnSaveTab4a" class="btn me-2" style="background:#0d6efd;color:#fff;border:none;border-radius:8px;padding:0.6rem 1.5rem;display:none" onclick="saveAllClassroomAssignments()">💾 保存教室分配</button>
-                    <button id="btnSaveTab4b" class="btn me-2" style="background:#198754;color:#fff;border:none;border-radius:8px;padding:0.6rem 1.5rem;display:none" onclick="finalizeGrouping()">✅ 确认分组并创建任务</button>
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- 验收总览弹窗 -->
-    <div class="modal fade" id="acceptanceModal" tabindex="-1">
-        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="acceptanceModalTitle">验收总览</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body" id="acceptanceModalBody">
-                    <div class="text-center py-4 text-muted">加载中...</div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-outline-danger" id="sealAllBtn">🔒 全部封门</button>
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- 恢复管理弹窗 -->
-    <div class="modal fade" id="recoveryModal" tabindex="-1">
-        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="recoveryModalTitle">考后恢复</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body" id="recoveryModalBody">
-                    <div class="text-center py-4 text-muted">加载中...</div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-outline-warning" id="initRecoveryBtn">🧹 开启恢复阶段</button>
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
-                </div>
-            </div>
-        </div>
-    </div>
-
+    <dialog id="workspace"><header></header><section></section><main></main></dialog>
+    <dialog id="entry"></dialog>
+    <link rel="stylesheet" href="/static/recruit.css">
     <footer>
         <div class="container">
             <p class="mb-0">© 2026 考务报名管理系统 - 所有权利保留</p>
@@ -1634,18 +1521,10 @@
 
             editOffcanvas.show();
 
-            // Load existing classroom config, then render tree
-            editSelections = {};
-            fetch(`/api/recruit/${id}/classrooms`).then(r => r.json()).then(data => {
-                if (data && data.length > 0) {
-                    data.forEach(rc => {
-                        editSelections[rc.classroom_id] = rc.exam_mode;
-                    });
-                }
-                loadEditClassroomTree();
-            }).catch(() => {
-                loadEditClassroomTree();
-            });
+            const original = window.latestRecruitList.find(r => r.id === id).classrooms;
+            currentEditOldData.rooms = original.length;
+            editSelections = Object.fromEntries(original.map(r => [r.classroom_id, r.exam_mode]));
+            loadEditClassroomTree();
         }
 
         document.getElementById('editConfirmBtn').addEventListener('click', async () => {
@@ -1684,6 +1563,7 @@
             updateEditCount();
             const eIds = document.getElementById('editClassroomIds').value;
             const eModes = document.getElementById('editExamModes').value;
+            if (!eIds && currentEditOldData.rooms && confirm('确定清空已有教室吗？取消将保留原配置。')) formData.set('clear_rooms','1');
             if (eIds) {
                 formData.append('classroom_ids', eIds);
                 formData.append('exam_modes', eModes);
@@ -2020,6 +1900,15 @@
                 const list = await res.json();
                 window.latestRecruitList = list;
                 refreshTrainingRecruitFilter(list);
+                renderRecruitList(list);
+            } catch (err) {
+                console.error(err);
+                showToast("加载招募失败", "danger");
+            }
+        }
+        function renderRecruitList(list) {
+            try {
+                list = filterExams(list);
 
                 const tbody = document.querySelector("#recruitTable tbody");
                 tbody.innerHTML = "";
@@ -2082,87 +1971,8 @@
                     if (!totalRooms) tdRooms.className = 'text-muted';
                     tr.appendChild(tdRooms);
 
-                    // 操作列
                     const tdActions = document.createElement("td");
-                    tdActions.style.whiteSpace = 'nowrap';
-
-                    // 编辑
-                    const editLink = document.createElement("a");
-                    editLink.href = "#";
-                    editLink.className = 'action-link';
-                    editLink.textContent = "编辑";
-                    editLink.onclick = function (e) {
-                        e.preventDefault();
-                        openEditPanel(item.id, item.exam_name, item.need_num, item.end_time, item.qq_group, item.has_floor_supervisors, item.training_required);
-                    };
-                    tdActions.appendChild(editLink);
-
-                    // 开启/关闭
-                    const toggleLink = document.createElement("a");
-                    toggleLink.href = "#";
-                    toggleLink.className = 'action-link';
-                    toggleLink.textContent = item.status.includes('关闭') ? "开启" : "关闭";
-                    toggleLink.onclick = function (e) {
-                        e.preventDefault();
-                        toggleRecruit(item.id);
-                    };
-                    tdActions.appendChild(toggleLink);
-
-                    // 查看报名
-                    const viewLink = document.createElement("a");
-                    viewLink.href = "#";
-                    viewLink.className = 'action-link text-primary';
-                    viewLink.textContent = "查看";
-                    viewLink.onclick = function (e) {
-                        e.preventDefault();
-                        viewRegistrations(item.id, item.exam_name);
-                    };
-                    tdActions.appendChild(viewLink);
-
-                    // 分组
-                    const groupLink = document.createElement("a");
-                    groupLink.href = "#";
-                    groupLink.className = 'action-link';
-                    groupLink.textContent = "分组";
-                    groupLink.onclick = function (e) {
-                        e.preventDefault();
-                        openGroupingPanel(item.id, item.exam_name);
-                    };
-                    tdActions.appendChild(groupLink);
-
-                    // 验收
-                    const acceptLink = document.createElement("a");
-                    acceptLink.href = "#";
-                    acceptLink.className = 'action-link';
-                    acceptLink.textContent = "验收";
-                    acceptLink.onclick = function (e) {
-                        e.preventDefault();
-                        openAcceptancePanel(item.id, item.exam_name);
-                    };
-                    tdActions.appendChild(acceptLink);
-
-                    // 恢复
-                    const recoveryLink = document.createElement("a");
-                    recoveryLink.href = "#";
-                    recoveryLink.className = 'action-link';
-                    recoveryLink.textContent = "恢复";
-                    recoveryLink.onclick = function (e) {
-                        e.preventDefault();
-                        openRecoveryPanel(item.id, item.exam_name);
-                    };
-                    tdActions.appendChild(recoveryLink);
-
-                    // 删除
-                    const delLink = document.createElement("a");
-                    delLink.href = "#";
-                    delLink.className = 'action-link text-danger';
-                    delLink.textContent = "删除";
-                    delLink.onclick = function (e) {
-                        e.preventDefault();
-                        deleteRecruit(item.id, item.exam_name, item.registered);
-                    };
-                    tdActions.appendChild(delLink);
-
+                    recruitActions(tdActions, item);
                     tr.appendChild(tdActions);
                     tbody.appendChild(tr);
                 });
@@ -2172,151 +1982,9 @@
             }
         }
 
-        // ========== 查看报名名单 ==========
 
-        async function viewRegistrations(recruitId, examName) {
-            const tbody = document.querySelector("#viewRegTable tbody");
-            const emptyEl = document.getElementById("viewRegEmpty");
-            const titleEl = document.getElementById("viewRegTitle");
-            const exportBtn = document.getElementById("viewRegExportBtn");
-
-            tbody.innerHTML = "";
-            emptyEl.style.display = "none";
-            titleEl.textContent = examName + " — 加载中...";
-            exportBtn.href = `/api/export/${recruitId}`;
-            const paymentExport = document.getElementById('paymentExportBtn');
-            paymentExport.hidden = true;
-            paymentExport.href = `/api/admin/payment/${recruitId}`;
-
-            const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById("viewRegistrationsModal"));
-            modal.show();
-
-            try {
-                const res = await fetch(`/api/recruit/${recruitId}/registrations`);
-                if (!res.ok) {
-                    const err = await res.json();
-                    showToast(err.detail || "加载失败", 'danger');
-                    return;
-                }
-                const list = await res.json();
-
-                titleEl.textContent = `${examName} 报名名单（${list.length}人）`;
-                if (list.some(row => row.payment_required)) {
-                    paymentExport.hidden = false;
-                    titleEl.textContent += ` · 收款待补填 ${list.filter(row => !row.payment_completed).length} 人`;
-                }
-
-                if (list.length === 0) {
-                    emptyEl.style.display = "block";
-                    return;
-                }
-
-                list.forEach(r => {
-                    const tr = document.createElement("tr");
-
-                    const tdSid = document.createElement("td");
-                    tdSid.textContent = r.student_id;
-                    tr.appendChild(tdSid);
-
-                    const tdName = document.createElement("td");
-                    tdName.textContent = r.name;
-                    tdName.className = 'fw-bold';
-                    tr.appendChild(tdName);
-
-                    const tdGender = document.createElement("td");
-                    tdGender.textContent = r.gender || "";
-                    tr.appendChild(tdGender);
-
-                    const tdPhone = document.createElement("td");
-                    tdPhone.textContent = r.phone;
-                    tr.appendChild(tdPhone);
-
-                    const tdQq = document.createElement("td");
-                    tdQq.textContent = r.qq;
-                    tr.appendChild(tdQq);
-
-                    const tdExp = document.createElement("td");
-                    tdExp.textContent = r.has_experience ? "有" : "无";
-                    tr.appendChild(tdExp);
-
-                    const tdTime = document.createElement("td");
-                    tdTime.textContent = r.create_time;
-                    tdTime.style.fontSize = '0.85rem';
-                    tr.appendChild(tdTime);
-
-                    const tdIp = document.createElement("td");
-                    tdIp.textContent = r.ip_address;
-                    tdIp.style.fontSize = '0.8rem';
-                    tdIp.className = 'text-muted';
-                    tr.appendChild(tdIp);
-
-                    const tdTraining = document.createElement("td");
-                    const badge = document.createElement("span");
-                    badge.className = "badge " + (r.is_completed ? "bg-success" : r.max_watched_seconds > 0 ? "bg-primary" : "bg-secondary");
-                    badge.textContent = `${r.training_status || '未开始'} ${r.progress_pct || 0}%`;
-                    tdTraining.appendChild(badge);
-                    const watched = document.createElement("div");
-                    watched.className = "small text-muted mt-1";
-                    watched.textContent = r.watched_text || "";
-                    tdTraining.appendChild(watched);
-                    const questions = document.createElement("div");
-                    questions.className = "small text-muted";
-                    questions.textContent = `答题：答对 ${r.answered_question_count || 0}，错 ${r.wrong_attempts || 0}`;
-                    tdTraining.appendChild(questions);
-                    tr.appendChild(tdTraining);
-
-                    const tdAction = document.createElement("td");
-                    tdAction.style.whiteSpace = 'nowrap';
-                    const delBtn = document.createElement("button");
-                    delBtn.type = "button";
-                    delBtn.className = "btn btn-sm btn-outline-danger";
-                    delBtn.textContent = "删除";
-                    delBtn.onclick = function () {
-                        deleteRegistration(recruitId, r.id, r.name, r.student_id, examName);
-                    };
-                    tdAction.appendChild(delBtn);
-                    tr.appendChild(tdAction);
-
-                    tbody.appendChild(tr);
-                });
-            } catch (err) {
-                console.error("加载报名名单失败:", err);
-                showToast("加载失败，请重试", 'danger');
-            }
-        }
-
-        async function deleteRegistration(recruitId, regId, name, studentId, examName) {
-            const confirmed = await showConfirm(
-                "确认删除报名",
-                `确定删除 ${name}（${studentId}）的报名记录吗？如果该招募已进入分组、负责人或任务等后续流程，系统将拒绝删除。`
-            );
-            if (!confirmed) return;
-
-            try {
-                const res = await fetch(`/api/recruit/${recruitId}/registrations/${regId}`, {
-                    method: "DELETE",
-                    headers: { "X-CSRF-Token": getCsrf() }
-                });
-                const data = await res.json();
-                if (!res.ok) {
-                    showToast(data.detail || "删除失败", 'danger');
-                    return;
-                }
-                showToast(data.msg, 'success');
-                if (data.hint) {
-                    setTimeout(() => showToast(data.hint, 'warning'), 800);
-                }
-                await viewRegistrations(recruitId, examName);
-                loadRecruitList();
-            } catch (err) {
-                showToast("删除失败，请重试", 'danger');
-            }
-        }
-
-        // ========== 操作函数 ==========
-
-        async function toggleRecruit(id) {
-            const confirmed = await showConfirm("确认操作", "确定切换招募状态？");
+        async function toggleRecruit(id,name,action) {
+            const confirmed = await showConfirm("确认操作", `确定${action}「${name}」的报名入口？`);
             if (!confirmed) return;
             try {
                 const res = await fetch(`/api/recruit/${id}/toggle`, {
@@ -2333,7 +2001,7 @@
         }
 
         async function deleteRecruit(id, examName, registered) {
-            const msg = `确定删除「${examName}」吗？\n${registered > 0 ? `已有 ${registered} 人报名，删除后报名记录也会一并清除！` : "暂无报名记录，可安全删除。"}`;
+            const msg = `确定删除「${examName}」吗？\n${registered > 0 ? `已有 ${registered} 人报名，请改用归档。` : "暂无报名记录，可安全删除。"}`;
             const confirmed = await showConfirm("确认删除", msg);
             if (!confirmed) return;
             try {
@@ -2394,8 +2062,8 @@
             const pIds = document.getElementById('publishClassroomIds').value;
             const pModes = document.getElementById('publishExamModes').value;
             if (pIds) {
-                formData.append('classroom_ids', pIds);
-                formData.append('exam_modes', pModes);
+                formData.set('classroom_ids', pIds);
+                formData.set('exam_modes', pModes);
             }
 
             try {
@@ -2412,6 +2080,8 @@
                 e.target.reset();
                 publishSelections = {};
                 publishPicker.clear();
+                loadPublishClassroomTree();
+                bootstrap.Collapse.getOrCreateInstance(document.getElementById("publishBox"), {toggle:false}).hide();
                 loadRecruitList();
             } catch (err) {
                 showToast("发布失败，请重试", 'danger');
@@ -2424,6 +2094,7 @@
         document.getElementById('training-tab')?.addEventListener('shown.bs.tab', () => {
             loadTrainingOverview();
             loadTrainingQuestions();
+            loadTutorial();
         });
         document.getElementById('trainingRecruitFilter')?.addEventListener('change', loadTrainingOverview);
         document.getElementById('refreshTrainingBtn')?.addEventListener('click', loadTrainingOverview);
@@ -4551,1094 +4222,16 @@ function updateEditCount() {
     document.getElementById('editExamModes').value = modes.join(',');
 }
 
-// ========== 手动分组排班（5 标签页） ==========
 
-let currentGroupingRecruitId = null;
-let groupingData = null;
-let poolSortable = null;
-let groupsSortables = [];
-
-async function openGroupingPanel(recruitId, examName) {
-    currentGroupingRecruitId = recruitId;
-    document.getElementById('groupingModalTitle').textContent = `分组排班 — ${examName}`;
-    document.getElementById('tabGeneralContent').innerHTML = '<div class="text-center py-4 text-muted">加载中...</div>';
-    document.getElementById('tabSupervisorContent').innerHTML = '<div class="text-center py-4 text-muted">加载中...</div>';
-    document.getElementById('tabGroupsContent').innerHTML = '<div class="text-center py-4 text-muted">加载中...</div>';
-    document.getElementById('tabClassroomsContent').innerHTML = '<div class="text-center py-4 text-muted">加载中...</div>';
-    document.getElementById('tabResultContent').innerHTML = '<div class="text-center py-4 text-muted">加载中...</div>';
-    switchGroupingTab('tab-general-tab');
-
-    const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('groupingModal'));
-    modal.show();
-    await loadGroupingData(recruitId);
-
-    // Tab switch → show correct footer button
-    document.getElementById('tab-general-tab').addEventListener('shown.bs.tab', () => showFooterBtn(1));
-    document.getElementById('tab-supervisor-tab').addEventListener('shown.bs.tab', () => showFooterBtn(2));
-    document.getElementById('tab-groups-tab').addEventListener('shown.bs.tab', () => showFooterBtn(3));
-    document.getElementById('tab-classrooms-tab').addEventListener('shown.bs.tab', () => showFooterBtn(4));
-    document.getElementById('tab-result-tab').addEventListener('shown.bs.tab', () => showFooterBtn(5));
-}
-
-function showFooterBtn(n) {
-    document.getElementById('btnSaveTab1').style.display = n === 1 ? '' : 'none';
-    document.getElementById('btnSaveTab2').style.display = n === 2 ? '' : 'none';
-    document.getElementById('btnSaveTab3').style.display = n === 3 ? '' : 'none';
-    document.getElementById('btnSaveTab4a').style.display = n === 4 ? '' : 'none';
-    document.getElementById('btnSaveTab4b').style.display = n === 4 ? '' : 'none';
-}
-
-async function loadGroupingData(recruitId) {
-    try {
-        const res = await fetch(`/api/recruit/${recruitId}/manual-grouping-data`);
-        if (!res.ok) throw new Error('加载失败');
-        groupingData = await res.json();
-
-        if (groupingData.is_finalized) {
-            const alert = `<div class="alert alert-warning py-3 mb-0 text-center"><strong>⚠️ 分组已确认，任务清单和验收记录已生成，不可再修改分组</strong></div>`;
-            document.getElementById('tabGeneralContent').innerHTML = alert;
-            document.getElementById('tabSupervisorContent').innerHTML = alert;
-            document.getElementById('tabGroupsContent').innerHTML = alert;
-            document.getElementById('tabClassroomsContent').innerHTML = alert;
-            renderResultTab();
-            document.getElementById('btnSaveTab1').style.display = 'none';
-            document.getElementById('btnSaveTab2').style.display = 'none';
-            document.getElementById('btnSaveTab3').style.display = 'none';
-            document.getElementById('btnSaveTab4a').style.display = 'none';
-            document.getElementById('btnSaveTab4b').style.display = 'none';
-            switchGroupingTab('tab-result-tab');
-            return;
-        }
-
-        renderGeneralTab();
-        renderSupervisorTab();
-        renderGroupsTab();
-        renderClassroomsTab();
-        renderResultTab();
-        // Restore footer button for currently active tab
-        if (document.getElementById('tab-general').classList.contains('active')) showFooterBtn(1);
-        else if (document.getElementById('tab-supervisor').classList.contains('active')) showFooterBtn(2);
-        else if (document.getElementById('tab-groups').classList.contains('active')) showFooterBtn(3);
-        else if (document.getElementById('tab-classrooms').classList.contains('active')) showFooterBtn(4);
-        else showFooterBtn(5);
-    } catch (err) {
-        const errHtml = '<div class="text-danger text-center py-4">加载分组数据失败</div>';
-        document.getElementById('tabGeneralContent').innerHTML = errHtml;
-        document.getElementById('tabSupervisorContent').innerHTML = errHtml;
-        document.getElementById('tabGroupsContent').innerHTML = errHtml;
-        document.getElementById('tabClassroomsContent').innerHTML = errHtml;
-        document.getElementById('tabResultContent').innerHTML = errHtml;
-        document.getElementById('btnSaveTab1').style.display = 'none';
-        document.getElementById('btnSaveTab2').style.display = 'none';
-        document.getElementById('btnSaveTab3').style.display = 'none';
-        document.getElementById('btnSaveTab4a').style.display = 'none';
-        document.getElementById('btnSaveTab4b').style.display = 'none';
-    }
-}
-
-function renderGeneralTab() {
-    const container = document.getElementById('tabGeneralContent');
-    const data = groupingData;
-
-    const current = data.registrations.find(r => r.id === data.general_supervisor_id);
-
-    let html = '';
-    if (current) {
-        html += `<div class="alert alert-success py-2">当前总负责人：<strong>${escapeHtml(current.name)}</strong>（${escapeHtml(current.gender)}${current.has_experience ? ' ⭐有经验' : ''}）</div>`;
-    } else {
-        html += `<div class="alert alert-warning py-2">⚠️ 尚未设置总负责人，建议指定一位有经验的人员担任</div>`;
-    }
-    html += `<div class="mb-2"><strong>选择总负责人（可选，允许同时担任楼栋负责人）：</strong></div>`;
-    html += `<select class="form-select" id="generalSupervisorSelect" style="max-width:400px">`;
-    html += `<option value="">（不指定）</option>`;
-    data.registrations.forEach(r => {
-        const sel = r.id === data.general_supervisor_id ? 'selected' : '';
-        html += `<option value="${r.id}" ${sel}>${escapeHtml(r.name)}（${escapeHtml(r.gender)}${r.has_experience ? ' ⭐有经验' : ''}）</option>`;
-    });
-    html += `</select>`;
-    container.innerHTML = html;
-}
-
-async function saveGeneralSupervisorAndNext() {
-    const ok = await saveGeneralSupervisor(document.getElementById('generalSupervisorSelect').value);
-    if (ok) switchGroupingTab('tab-supervisor-tab');
-}
-
-async function saveGeneralSupervisor(regId) {
-    const csrf = getCsrf();
-    const formData = new FormData();
-    if (regId) formData.append('registration_id', regId);
-    try {
-        const res = await fetch(`/api/recruit/${currentGroupingRecruitId}/general-supervisor`, {
-            method: 'PUT', body: formData, headers: { 'X-CSRF-Token': csrf }
-        });
-        const data = await res.json();
-        if (!res.ok) { showToast(data.detail || '操作失败', 'danger'); return false; }
-        showToast(data.msg, 'success');
-        await loadGroupingData(currentGroupingRecruitId);
-        return true;
-    } catch (err) { showToast('操作失败', 'danger'); return false; }
-}
-
-function renderSupervisorTab() {
-    const container = document.getElementById('tabSupervisorContent');
-    const data = groupingData;
-
-    // Auto-detect zones from classroom names and their parent buildings
-    const zones = [...new Set(data.classrooms.map(c => c.zone).filter(z => z && z !== '未分区'))];
-    const classroomsByZone = {};
-    zones.forEach(z => { classroomsByZone[z] = data.classrooms.filter(c => c.zone === z); });
-
-    if (zones.length === 0) {
-        container.innerHTML = `<div class="alert alert-warning py-2">⚠️ 根据当前考场配置未检测到楼栋分区。<br><small>系统会根据教室名称识别 A栋等区域，并将综合楼等独立教学楼作为同级区域。请确认发布招募时已选择考场。</small></div>`;
-        return;
-    }
-
-    // 总负责人也可兼任楼栋负责人，不排除
-    const candidates = data.registrations;
-    const supervisorMap = {};
-    data.supervisors.forEach(s => { supervisorMap[s.zone_name] = s.registration_id; });
-
-    let html = `<div class="alert alert-info py-2">根据所选考场自动检测到 <strong>${zones.length}</strong> 个分区：${zones.map(escapeHtml).join('、')}。同一人可以负责多栋。</div>`;
-    html += `<div class="row g-3">`;
-
-    zones.forEach(zone => {
-        const currentId = supervisorMap[zone] || '';
-        const roomNames = (classroomsByZone[zone] || []).map(c => escapeHtml(c.name)).join('、');
-        html += `<div class="col-md-4"><div class="border rounded p-3">`;
-        html += `<div class="fw-bold mb-1">${escapeHtml(zone)}</div>`;
-        html += `<div class="small text-muted mb-2">教室：${roomNames}</div>`;
-        html += `<select class="form-select form-select-sm zone-supervisor-select" data-zone="${escapeHtml(zone)}">`;
-        html += `<option value="">（不指定）</option>`;
-        candidates.forEach(r => {
-            const selected = r.id === currentId ? 'selected' : '';
-            html += `<option value="${r.id}" ${selected}>${escapeHtml(r.name)}（${escapeHtml(r.gender)}${r.has_experience ? '⭐' : ''}）</option>`;
-        });
-        html += `</select>`;
-        const currentPerson = candidates.find(r => r.id === currentId);
-        if (currentPerson) {
-            html += `<div class="small text-muted mt-1">当前：${escapeHtml(currentPerson.name)}</div>`;
-        }
-        html += `</div></div>`;
-    });
-
-    html += `</div>`;
-    container.innerHTML = html;
-}
-
-async function saveBuildingSupervisors(silent) {
-    const selects = document.querySelectorAll('.zone-supervisor-select');
-    const supervisors = [];
-    selects.forEach(sel => {
-        const val = sel.value;
-        if (val) {
-            supervisors.push({ zone_name: sel.dataset.zone, registration_id: parseInt(val) });
-        }
-    });
-
-    const csrf = getCsrf();
-    try {
-        const res = await fetch(`/api/recruit/${currentGroupingRecruitId}/building-supervisors`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-            body: JSON.stringify({ supervisors }),
-        });
-        const data = await res.json();
-        if (!res.ok) { showToast(data.detail || '保存失败', 'danger'); return false; }
-        if (!silent) showToast(data.msg, 'success');
-        await loadGroupingData(currentGroupingRecruitId);
-        return true;
-    } catch (err) { showToast('保存失败', 'danger'); return false; }
-}
-
-async function saveBuildingSupervisorsAndNext() {
-    const ok = await saveBuildingSupervisors();
-    if (ok) switchGroupingTab('tab-groups-tab');
-}
-
-function renderGroupsTab() {
-    const container = document.getElementById('tabGroupsContent');
-    if (poolSortable) poolSortable.destroy();
-    groupsSortables.forEach(s => s.destroy());
-    groupsSortables = [];
-    const data = groupingData;
-
-    const excludedIds = new Set();
-    if (data.general_supervisor_id) excludedIds.add(data.general_supervisor_id);
-    data.supervisors.forEach(s => excludedIds.add(s.registration_id));
-
-    const groupedIds = new Set();
-    data.groups.forEach(g => g.member_ids.forEach(mid => groupedIds.add(mid)));
-
-    const ungrouped = data.registrations.filter(r => !excludedIds.has(r.id) && !groupedIds.has(r.id));
-    const totalGrouped = data.registrations.length - ungrouped.length - excludedIds.size;
-
-    let html = '';
-
-    // Top toolbar
-    html += `<div class="d-flex align-items-center gap-2 mb-3">`;
-    html += `<button style="border:none;border-radius:6px;padding:0.4rem 1rem;font-size:0.9rem;background:#0d6efd;color:#fff" onclick="autoGroup()">🔄 自动分组</button>`;
-    html += `<span class="ms-2 text-muted small">共 <strong>${data.groups.length}</strong> 组 | <strong>${totalGrouped}</strong> 人已分组</span>`;
-    html += `</div>`;
-
-    html += `<div class="row">`;
-    // Pool (left)
-    html += `<div class="col-md-3">`;
-    html += `<div class="fw-bold mb-2">待分组（${ungrouped.length}人）</div>`;
-    html += `<div id="groupPool" class="border rounded p-2" style="min-height:200px;max-height:50vh;overflow-y:auto">`;
-    if (ungrouped.length === 0) {
-        html += `<div class="text-muted small text-center py-3">所有人员已分组</div>`;
-    }
-    ungrouped.forEach(r => {
-        const genderBadge = r.gender === '男'
-            ? '<span class="badge bg-primary ms-1" style="font-size:0.65rem">M</span>'
-            : '<span class="badge ms-1" style="font-size:0.65rem;background:#e91e63">F</span>';
-        const expBadge = r.has_experience ? ' <span class="badge bg-warning text-dark ms-1" style="font-size:0.65rem">⭐</span>' : '';
-        html += `<div class="border rounded p-2 mb-1 bg-light" data-reg-id="${r.id}" style="cursor:grab;font-size:0.85rem">${escapeHtml(r.name)}${genderBadge}${expBadge}</div>`;
-    });
-    html += `</div></div>`;
-
-    // Groups (right)
-    html += `<div class="col-md-9">`;
-    html += `<div class="d-flex justify-content-between align-items-center mb-2">`;
-    html += `<span class="fw-bold">分组区</span>`;
-    html += `<button class="btn btn-sm btn-outline-primary" onclick="createNewGroup()">+ 新增组</button>`;
-    html += `</div>`;
-    html += `<div id="groupsArea" class="d-flex flex-wrap gap-2">`;
-
-    data.groups.forEach((g, idx) => {
-        const memberCount = g.member_ids.length;
-        const soloLabel = memberCount === 1 ? ' <span class="badge bg-secondary" style="font-size:0.65rem">solo</span>' : '';
-        html += `<div class="border rounded p-2" style="width:220px;min-height:100px;background:#f8f9fa" data-group-id="${g.id}">`;
-        html += `<div class="d-flex justify-content-between align-items-center mb-1"><strong>第${idx+1}组</strong>${soloLabel}<button class="btn btn-sm btn-outline-danger py-0" onclick="deleteGroup(${g.id})">×</button></div>`;
-        html += `<div class="group-members-area" data-group-id="${g.id}" style="min-height:50px">`;
-        g.member_ids.forEach(mid => {
-            const r = data.registrations.find(reg => reg.id === mid);
-            if (r) {
-                const genderBadge = r.gender === '男'
-                    ? '<span class="badge bg-primary ms-1" style="font-size:0.65rem">M</span>'
-                    : '<span class="badge ms-1" style="font-size:0.65rem;background:#e91e63">F</span>';
-                const expBadge = r.has_experience ? ' <span class="badge bg-warning text-dark ms-1" style="font-size:0.65rem">⭐</span>' : '';
-                html += `<div class="border rounded p-1 mb-1 bg-white small" data-reg-id="${r.id}" style="cursor:grab;font-size:0.85rem">${escapeHtml(r.name)}${genderBadge}${expBadge}</div>`;
-            }
-        });
-        html += `</div>`;
-        html += `<div class="small text-muted mt-1">👥 ${memberCount}人</div>`;
-        html += `</div>`;
-    });
-
-    html += `</div></div></div>`;
-
-    container.innerHTML = html;
-
-    poolSortable = new Sortable(document.getElementById('groupPool'), {
-        group: 'grouping', animation: 150, sort: false,
-    });
-
-    document.querySelectorAll('.group-members-area').forEach(area => {
-        const s = new Sortable(area, {
-            group: 'grouping', animation: 150,
-            onEnd: function() { saveAllGroupMembers(true); }
-        });
-        groupsSortables.push(s);
-    });
-}
-
-async function autoGroup() {
-    if (groupingData.groups.length > 0) {
-        if (!await showConfirm('自动分组', '当前已有分组，自动分组将覆盖所有现有分组和教室分配。确定继续？')) return;
-    }
-    const csrf = getCsrf();
-    try {
-        const res = await fetch(`/api/recruit/${currentGroupingRecruitId}/auto-group`, {
-            method: 'POST', headers: { 'X-CSRF-Token': csrf }
-        });
-        const data = await res.json();
-        if (!res.ok) { showToast(data.detail || '操作失败', 'danger'); return; }
-        showToast(data.msg, 'success');
-        await loadGroupingData(currentGroupingRecruitId);
-    } catch (err) {
-        console.error('autoGroup failed:', err);
-        showToast('自动分组失败', 'danger');
-    }
-}
-
-async function saveAllGroupMembers(silent) {
-    const csrf = getCsrf();
-    const groups = document.querySelectorAll('.group-members-area');
-    const promises = [];
-
-    const allMembersByGroup = {};
-    const seenAcrossGroups = new Map();
-    let hasDuplicates = false;
-    groups.forEach(area => {
-        const groupId = parseInt(area.dataset.groupId);
-        const memberIds = [];
-        area.querySelectorAll('[data-reg-id]').forEach(el => {
-            const rid = parseInt(el.dataset.regId);
-            memberIds.push(rid);
-            if (seenAcrossGroups.has(rid) && seenAcrossGroups.get(rid) !== groupId) {
-                showToast(`${el.textContent.trim().split(/[（\s<]/)[0]} 在多个组中，请先移除`, 'warning');
-                hasDuplicates = true;
-            }
-            seenAcrossGroups.set(rid, groupId);
-        });
-        allMembersByGroup[groupId] = memberIds;
-    });
-    if (hasDuplicates) return;
-
-    for (const [groupId, memberIds] of Object.entries(allMembersByGroup)) {
-        promises.push(
-            fetch(`/api/recruit/${currentGroupingRecruitId}/groups/${groupId}/members`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-                body: JSON.stringify({ member_ids: memberIds }),
-            }).then(r => r.json().then(d => ({ ok: r.ok, data: d })))
-        );
-    }
-
-    try {
-        const results = await Promise.all(promises);
-        const failed = results.filter(r => !r.ok);
-        if (failed.length > 0) {
-            showToast(`保存失败：${failed.map(f => f.data.detail || '未知错误').join('；')}`, 'danger');
-            return false;
-        }
-        if (!silent) showToast('分组已保存', 'success');
-        await loadGroupingData(currentGroupingRecruitId);
-        return true;
-    } catch (err) {
-        showToast('保存失败，请重试', 'danger');
-        return false;
-    }
-}
-
-async function saveGroupsAndNext() {
-    const ok = await saveAllGroupMembers(false);
-    if (ok) switchGroupingTab('tab-classrooms-tab');
-}
-
-async function createNewGroup() {
-    const csrf = getCsrf();
-    try {
-        const res = await fetch(`/api/recruit/${currentGroupingRecruitId}/groups`, {
-            method: 'POST', headers: { 'X-CSRF-Token': csrf }
-        });
-        const data = await res.json();
-        if (!res.ok) { showToast(data.detail || '创建失败', 'danger'); return; }
-        showToast('新组已创建', 'success');
-        await loadGroupingData(currentGroupingRecruitId);
-    } catch (err) { showToast('创建失败', 'danger'); }
-}
-
-async function deleteGroup(groupId) {
-    if (!await showConfirm('确认删除', '确定删除此组？')) return;
-    const csrf = getCsrf();
-    try {
-        const res = await fetch(`/api/recruit/${currentGroupingRecruitId}/groups/${groupId}`, {
-            method: 'DELETE', headers: { 'X-CSRF-Token': csrf }
-        });
-        const data = await res.json();
-        if (!res.ok) { showToast(data.detail || '删除失败', 'danger'); return; }
-        showToast(data.msg, 'success');
-        await loadGroupingData(currentGroupingRecruitId);
-    } catch (err) { showToast('删除失败', 'danger'); }
-}
-
-let classroomPoolSortables = [];
-let classroomGroupSortables = [];
-let classroomSaveInFlight = false;
-let classroomSavePending = false;
-
-function renderClassroomsTab() {
-    const container = document.getElementById('tabClassroomsContent');
-    const data = groupingData;
-
-    if (!data.groups || data.groups.length === 0) {
-        container.innerHTML = '<div class="text-muted py-4">暂无分组，请先在「拖拽分组」中创建组</div>';
-        return;
-    }
-    if (data.classrooms.length === 0) {
-        container.innerHTML = '<div class="text-muted py-4">暂无考场数据</div>';
-        return;
-    }
-
-    classroomPoolSortables.forEach(s => s.destroy());
-    classroomPoolSortables = [];
-    classroomGroupSortables.forEach(s => s.destroy());
-    classroomGroupSortables = [];
-
-    const assignedRcIds = new Set();
-    data.groups.forEach(g => g.classroom_rc_ids.forEach(rid => assignedRcIds.add(rid)));
-
-    const zoneClassrooms = {};
-    data.classrooms.filter(c => !assignedRcIds.has(c.rc_id)).forEach(c => {
-        if (!zoneClassrooms[c.zone]) zoneClassrooms[c.zone] = [];
-        zoneClassrooms[c.zone].push(c);
-    });
-
-    const assignedCount = assignedRcIds.size;
-    let html = `<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">`;
-    html += `<div class="fw-bold" id="classroomAssignmentProgress">已分配 ${assignedCount}/${data.classrooms.length} 间｜待分配 ${data.classrooms.length - assignedCount} 间</div>`;
-    html += `<div class="small text-success" id="classroomAssignmentSaveStatus">✓ 已保存</div>`;
-    html += `</div><div class="row">`;
-
-    // LEFT: Classroom pool (with checkboxes)
-    html += `<div class="col-md-4">`;
-    html += `<div class="d-flex justify-content-between align-items-center mb-2">`;
-    html += `<span class="fw-bold">教室池</span>`;
-    html += `<small><a href="#" onclick="event.preventDefault();document.querySelectorAll('.classroom-select-cb').forEach(cb=>{cb.checked=true})">全选</a> / <a href="#" onclick="event.preventDefault();document.querySelectorAll('.classroom-select-cb').forEach(cb=>{cb.checked=false})">取消</a></small>`;
-    html += `</div>`;
-    html += `<div id="classroomPool" class="border rounded p-2" style="min-height:200px;max-height:60vh;overflow-y:auto">`;
-    let hasUnassigned = false;
-    for (const [zone, classrooms] of Object.entries(zoneClassrooms)) {
-        html += `<div class="classroom-zone-section" data-zone="${escapeHtml(zone)}">`;
-        html += `<div class="small text-muted mt-2 mb-1 fw-bold">${escapeHtml(zone)}</div>`;
-        html += `<div class="classroom-zone-list">`;
-        classrooms.forEach(c => {
-            hasUnassigned = true;
-            html += classroomPoolCardHtml(c);
-        });
-        html += `</div></div>`;
-    }
-    if (!hasUnassigned) {
-        html += `<div class="text-muted small text-center py-3 classroom-pool-empty">所有教室已分配完毕</div>`;
-    }
-    html += `</div></div>`;
-
-    // RIGHT: Group drop zones (with batch assign button)
-    html += `<div class="col-md-8">`;
-    html += `<div class="fw-bold mb-2">全部工作组（可继续追加、移除或组间调整）</div>`;
-    html += `<div id="classroomGroupList" style="max-height:60vh;overflow-y:auto">`;
-
-    data.groups.forEach((g, idx) => {
-        const memberNames = g.member_ids.map(mid => {
-            const r = data.registrations.find(reg => reg.id === mid);
-            return r ? escapeHtml(r.name) : '未知';
-        }).join('、');
-
-        const gRooms = data.classrooms.filter(c => g.classroom_rc_ids.includes(c.rc_id));
-        const roomCount = gRooms.length;
-        const examCount = gRooms.reduce((s, c) => s + c.exam_count, 0);
-
-        html += `<div class="border rounded p-3 mb-3 classroom-assignment-group" data-group-id="${g.id}">`;
-        html += `<div class="d-flex justify-content-between align-items-center mb-1">`;
-        html += `<span class="fw-bold">第${idx+1}组：${memberNames || '（空组）'}</span>`;
-        html += `<button class="btn btn-sm btn-outline-primary" onclick="batchAssignTo(${g.id})" title="将所有勾选的教室分配到本组">📥 接收已选</button>`;
-        html += `</div>`;
-        html += `<div class="group-classroom-drop border rounded p-2" data-group-id="${g.id}" style="min-height:60px;border-style:dashed !important">`;
-        gRooms.forEach(c => {
-            html += classroomGroupCardHtml(c, g.id);
-        });
-        if (gRooms.length === 0) {
-            html += `<div class="text-muted small text-center py-2 group-classroom-empty">拖放教室或点「接收已选」</div>`;
-        }
-        html += `</div>`;
-        html += `<div class="d-flex justify-content-between align-items-center small mt-1">`;
-        html += `<span class="text-muted">📊 <span class="group-stats" data-group-id="${g.id}">${roomCount}间教室 → ${examCount}个考场</span></span>`;
-        html += `<span class="group-save-status text-success" data-group-id="${g.id}">✓ 已保存</span>`;
-        html += `</div>`;
-        html += `</div>`;
-    });
-
-    html += `</div></div></div>`;
-
-    container.innerHTML = html;
-
-    // Init SortableJS — exclude checkbox clicks from triggering drag
-    document.querySelectorAll('.classroom-zone-list').forEach(initClassroomPoolSortable);
-
-    document.querySelectorAll('.group-classroom-drop').forEach(area => {
-        const s = new Sortable(area, {
-            group: {
-                name: 'classroom-assign',
-                pull: true,
-                put: function(to, from) {
-                    return from.el.classList.contains('classroom-zone-list') || from.el.classList.contains('group-classroom-drop');
-                }
-            },
-            animation: 150,
-            onEnd: function() {
-                normalizeClassroomAssignmentUi();
-                saveAllClassroomAssignments();
-            }
-        });
-        classroomGroupSortables.push(s);
-    });
-}
-
-function initClassroomPoolSortable(zoneList) {
-    const sortable = new Sortable(zoneList, {
-        group: {
-            name: 'classroom-assign',
-            pull: true,
-            put: false,
-        },
-        animation: 150,
-        sort: false,
-        filter: '.classroom-select-cb',
-        preventOnFilter: false,
-        onEnd: function() {
-            normalizeClassroomAssignmentUi();
-            saveAllClassroomAssignments();
-        }
-    });
-    classroomPoolSortables.push(sortable);
-}
-
-function classroomPoolCardHtml(c) {
-    return `<div class="border rounded p-2 mb-1 bg-white classroom-card" data-rc-id="${c.rc_id}" data-exam-count="${c.exam_count}">`
-        + `<input type="checkbox" class="form-check-input me-1 classroom-select-cb" data-rc-id="${c.rc_id}" style="cursor:pointer" onclick="event.stopPropagation()">`
-        + `<strong class="small classroom-card-name">${escapeHtml(c.name)}</strong>`
-        + `<span class="small text-muted ms-1 classroom-card-exam">${c.exam_count}考场</span></div>`;
-}
-
-function classroomGroupCardHtml(c, groupId) {
-    return `<div class="border rounded p-1 mb-1 bg-white small classroom-card" data-rc-id="${c.rc_id}" data-exam-count="${c.exam_count}" style="cursor:grab;display:inline-block;margin:2px">`
-        + `<strong class="classroom-card-name">${escapeHtml(c.name)}</strong> `
-        + `<span class="text-muted classroom-card-exam">${c.exam_count}考场</span>`
-        + `<button class="btn-close btn-close-sm ms-1" style="font-size:0.5rem" onclick="event.stopPropagation();unassignClassroom(${c.rc_id}, ${groupId})" title="移除"></button></div>`;
-}
-
-function batchAssignTo(groupId) {
-    const checked = document.querySelectorAll('.classroom-select-cb:checked');
-    if (checked.length === 0) {
-        showToast('请先在教室池中勾选要分配的教室', 'warning');
-        return;
-    }
-    const dropZone = document.querySelector(`.group-classroom-drop[data-group-id="${groupId}"]`);
-    if (!dropZone) return;
-
-    checked.forEach(cb => {
-        const card = cb.closest('.classroom-card');
-        if (!card) return;
-        dropZone.appendChild(card);
-    });
-
-    normalizeClassroomAssignmentUi();
-    saveAllClassroomAssignments();
-}
-
-function normalizeClassroomAssignmentUi() {
-    document.querySelectorAll('.group-classroom-drop').forEach(area => {
-        const groupId = parseInt(area.dataset.groupId);
-        area.querySelectorAll('.classroom-card').forEach(card => {
-            const rcId = parseInt(card.dataset.rcId);
-            const cData = groupingData.classrooms.find(c => c.rc_id === rcId);
-            if (!cData) return;
-            card.outerHTML = classroomGroupCardHtml(cData, groupId);
-        });
-        const empty = area.querySelector('.group-classroom-empty');
-        if (empty) empty.remove();
-        if (area.querySelectorAll('.classroom-card').length === 0) {
-            area.insertAdjacentHTML('beforeend', `<div class="text-muted small text-center py-2 group-classroom-empty">拖放教室或点「接收已选」</div>`);
-        }
-    });
-
-    document.querySelectorAll('.classroom-zone-section').forEach(section => {
-        if (section.querySelectorAll('.classroom-card').length === 0) section.remove();
-    });
-
-    const pool = document.getElementById('classroomPool');
-    if (pool) {
-        const empty = pool.querySelector('.classroom-pool-empty');
-        if (empty) empty.remove();
-        if (pool.querySelectorAll('.classroom-card').length === 0) {
-            pool.insertAdjacentHTML('beforeend', `<div class="text-muted small text-center py-3 classroom-pool-empty">所有教室已分配完毕</div>`);
-        }
-    }
-
-    updateAllGroupStats();
-}
-
-function updateAllGroupStats() {
-    let assignedCount = 0;
-    document.querySelectorAll('.group-classroom-drop').forEach(area => {
-        const gid = parseInt(area.dataset.groupId);
-        let roomCount = 0, examCount = 0;
-        area.querySelectorAll('.classroom-card').forEach(card => {
-            roomCount++;
-            assignedCount++;
-            examCount += parseInt(card.dataset.examCount) || 0;
-        });
-        const statEl = document.querySelector(`.group-stats[data-group-id="${gid}"]`);
-        if (statEl) {
-            statEl.textContent = `${roomCount}间教室 → ${examCount}个考场`;
-        }
-    });
-
-    const progress = document.getElementById('classroomAssignmentProgress');
-    if (progress) {
-        const total = groupingData.classrooms.length;
-        progress.textContent = `已分配 ${assignedCount}/${total} 间｜待分配 ${total - assignedCount} 间`;
-    }
-}
-
-async function unassignClassroom(rcId, groupId) {
-    const card = document.querySelector(`.group-classroom-drop[data-group-id="${groupId}"] .classroom-card[data-rc-id="${rcId}"]`);
-    if (card) {
-        card.remove();
-        const pool = document.getElementById('classroomPool');
-        if (pool) {
-            const cData = groupingData.classrooms.find(c => c.rc_id === rcId);
-            if (cData) {
-                let section = Array.from(pool.querySelectorAll('.classroom-zone-section'))
-                    .find(item => item.dataset.zone === cData.zone);
-                if (!section) {
-                    pool.insertAdjacentHTML('beforeend', `<div class="classroom-zone-section" data-zone="${escapeHtml(cData.zone)}"><div class="small text-muted mt-2 mb-1 fw-bold">${escapeHtml(cData.zone)}</div><div class="classroom-zone-list"></div></div>`);
-                    section = Array.from(pool.querySelectorAll('.classroom-zone-section'))
-                        .find(item => item.dataset.zone === cData.zone);
-                    initClassroomPoolSortable(section.querySelector('.classroom-zone-list'));
-                }
-                section.querySelector('.classroom-zone-list').insertAdjacentHTML('beforeend', classroomPoolCardHtml(cData));
-            }
-        }
-    }
-    normalizeClassroomAssignmentUi();
-    await saveAllClassroomAssignments();
-}
-
-function collectClassroomAssignments() {
-    const assignments = {};
-    document.querySelectorAll('.group-classroom-drop').forEach(area => {
-        assignments[parseInt(area.dataset.groupId)] = Array.from(area.querySelectorAll('.classroom-card'))
-            .map(card => parseInt(card.dataset.rcId));
-    });
-    return assignments;
-}
-
-function changedClassroomGroupIds(assignments) {
-    return groupingData.groups.filter(group => {
-        const current = [...(group.classroom_rc_ids || [])].sort((a, b) => a - b);
-        const next = [...(assignments[group.id] || [])].sort((a, b) => a - b);
-        return current.length !== next.length || current.some((value, index) => value !== next[index]);
-    }).map(group => group.id);
-}
-
-function setClassroomSaveStatus(groupIds, state, message) {
-    const statusClasses = {
-        saving: 'text-warning',
-        saved: 'text-success',
-        failed: 'text-danger',
-    };
-    groupIds.forEach(groupId => {
-        const status = document.querySelector(`.group-save-status[data-group-id="${groupId}"]`);
-        if (!status) return;
-        status.className = `group-save-status ${statusClasses[state]}`;
-        status.textContent = message;
-    });
-    const overall = document.getElementById('classroomAssignmentSaveStatus');
-    if (overall) {
-        overall.className = `small ${statusClasses[state]}`;
-        overall.textContent = message;
-    }
-    const finalizeBtn = document.getElementById('btnSaveTab4b');
-    if (finalizeBtn) finalizeBtn.disabled = state === 'saving';
-}
-
-async function reloadGroupingDataPreservingClassroomScroll() {
-    const poolScroll = document.getElementById('classroomPool')?.scrollTop || 0;
-    const groupScroll = document.getElementById('classroomGroupList')?.scrollTop || 0;
-    await loadGroupingData(currentGroupingRecruitId);
-    requestAnimationFrame(() => {
-        const pool = document.getElementById('classroomPool');
-        const groups = document.getElementById('classroomGroupList');
-        if (pool) pool.scrollTop = poolScroll;
-        if (groups) groups.scrollTop = groupScroll;
-    });
-}
-
-async function saveAllClassroomAssignments() {
-    if (classroomSaveInFlight) {
-        classroomSavePending = true;
-        return;
-    }
-
-    const assignments = collectClassroomAssignments();
-    const changedGroupIds = changedClassroomGroupIds(assignments);
-    if (changedGroupIds.length === 0) {
-        setClassroomSaveStatus(groupingData.groups.map(g => g.id), 'saved', '✓ 已保存');
-        return;
-    }
-
-    classroomSaveInFlight = true;
-    setClassroomSaveStatus(changedGroupIds, 'saving', '保存中…');
-
-    try {
-        const res = await fetch(`/api/recruit/${currentGroupingRecruitId}/groups/classrooms`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrf() },
-            body: JSON.stringify({ assignments }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || '保存失败');
-
-        groupingData.groups.forEach(group => {
-            group.classroom_rc_ids = [...(assignments[group.id] || [])];
-        });
-        setClassroomSaveStatus(changedGroupIds, 'saved', '✓ 已保存');
-        renderResultTab();
-    } catch (err) {
-        classroomSavePending = false;
-        setClassroomSaveStatus(changedGroupIds, 'failed', '保存失败');
-        showToast(`保存失败：${err.message || '请重试'}`, 'danger');
-        await reloadGroupingDataPreservingClassroomScroll();
-    } finally {
-        classroomSaveInFlight = false;
-        if (classroomSavePending) {
-            classroomSavePending = false;
-            saveAllClassroomAssignments();
-        }
-    }
-}
-
-function renderResultTab() {
-    const container = document.getElementById('tabResultContent');
-    const data = groupingData;
-    if (!data) {
-        container.innerHTML = '<div class="text-muted py-4">暂无分组数据</div>';
-        return;
-    }
-
-    const regMap = {};
-    data.registrations.forEach(r => { regMap[r.id] = r; });
-
-    const nameOf = function(regId) {
-        const reg = regMap[regId];
-        return reg ? reg.name : '';
-    };
-    const generalName = nameOf(data.general_supervisor_id) || '未指定';
-
-    const supervisorMap = {};
-    data.supervisors.forEach(s => {
-        supervisorMap[s.zone_name] = nameOf(s.registration_id) || '未指定';
-    });
-
-    const assignedRcIds = new Set();
-    const sections = [];
-
-    data.groups.forEach((g, idx) => {
-        const rooms = data.classrooms
-            .filter(c => g.classroom_rc_ids.includes(c.rc_id))
-            .sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh-Hans-CN', { numeric: true }));
-        if (rooms.length === 0) return;
-
-        const memberNames = g.member_ids
-            .map(mid => nameOf(mid))
-            .filter(Boolean)
-            .join('、') || '（空组）';
-        const examCount = rooms.reduce((sum, c) => sum + (parseInt(c.exam_count) || 0), 0);
-
-        rooms.forEach(c => assignedRcIds.add(c.rc_id));
-        sections.push({
-            groupId: g.id,
-            groupLabel: `第${idx + 1}组`,
-            memberNames,
-            roomCount: rooms.length,
-            examCount,
-            rooms,
-        });
-    });
-
-    const unassignedRooms = data.classrooms
-        .filter(c => !assignedRcIds.has(c.rc_id))
-        .sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh-Hans-CN', { numeric: true }));
-    if (unassignedRooms.length > 0) {
-        sections.push({
-            groupId: null,
-            groupLabel: '未分配',
-            memberNames: '未分配',
-            roomCount: unassignedRooms.length,
-            examCount: unassignedRooms.reduce((sum, c) => sum + (parseInt(c.exam_count) || 0), 0),
-            rooms: unassignedRooms,
-        });
-    }
-
-    const rows = [];
-    sections.forEach(section => {
-        section.rooms.forEach((room, roomIdx) => {
-            const supervisorName = supervisorMap[room.zone] || '未指定';
-            rows.push({
-                room,
-                section,
-                isGroupStart: roomIdx === 0,
-                groupSpan: section.rooms.length,
-                supervisorKey: `${room.zone || '未分区'}|${supervisorName}`,
-                supervisorLabel: supervisorName,
-            });
-        });
-    });
-
-    if (rows.length === 0) {
-        container.innerHTML = '<div class="text-muted py-4">暂无教室分配结果，请先完成步骤④</div>';
-        return;
-    }
-
-    for (let i = 0; i < rows.length; i++) {
-        if (i > 0 && rows[i].supervisorKey === rows[i - 1].supervisorKey) continue;
-        let span = 1;
-        while (i + span < rows.length && rows[i + span].supervisorKey === rows[i].supervisorKey) span++;
-        rows[i].isSupervisorStart = true;
-        rows[i].supervisorSpan = span;
-    }
-
-    const totalRooms = data.classrooms.length;
-    const assignedRooms = assignedRcIds.size;
-    const totalExams = data.classrooms.reduce((sum, c) => sum + (parseInt(c.exam_count) || 0), 0);
-    const assignedExams = rows
-        .filter(row => row.section.groupId !== null)
-        .reduce((sum, row) => sum + (parseInt(row.room.exam_count) || 0), 0);
-    const isFinalized = !!data.is_finalized;
-
-    let html = `<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">`;
-    html += `<div>`;
-    html += `<div class="fw-bold">${isFinalized ? '最终分组结果' : '分组结果预览'}</div>`;
-    html += `<div class="small text-muted">已分配 ${assignedRooms}/${totalRooms} 间教室，${assignedExams}/${totalExams} 个考场。考场数按本次招募选择的单/双考场配置计算。</div>`;
-    html += `</div>`;
-    html += `<div class="d-flex align-items-center gap-2">`;
-    html += `<a class="btn btn-sm btn-outline-success" href="/api/recruit/${currentGroupingRecruitId}/grouping-result/export">导出Excel</a>`;
-    html += `<span class="badge ${isFinalized ? 'bg-success' : 'bg-secondary'}">${isFinalized ? '已确认' : '未确认'}</span>`;
-    html += `</div>`;
-    html += `</div>`;
-
-    html += `<div class="table-responsive" style="max-height:62vh">`;
-    html += `<table class="table table-bordered table-sm align-middle mb-0" style="background:#fff">`;
-    html += `<thead class="table-light" style="position:sticky;top:0;z-index:2">`;
-    html += `<tr>`;
-    html += `<th style="min-width:110px">教室</th>`;
-    html += `<th style="min-width:90px">考场类型</th>`;
-    html += `<th style="min-width:160px">布置分组</th>`;
-    html += `<th style="min-width:90px">负责教室数</th>`;
-    html += `<th style="min-width:90px">负责考场数</th>`;
-    html += `<th style="min-width:100px">楼栋/区域</th>`;
-    html += `<th style="min-width:120px">楼栋负责人</th>`;
-    html += `<th style="min-width:120px">总负责人</th>`;
-    html += `</tr>`;
-    html += `</thead><tbody>`;
-
-    rows.forEach((row, idx) => {
-        const examCount = parseInt(row.room.exam_count) || 0;
-        const examType = examCount >= 2 ? '双考场' : '单考场';
-        const groupClass = row.section.groupId === null ? 'table-warning' : '';
-        html += `<tr class="${groupClass}">`;
-        html += `<td class="fw-semibold">${escapeHtml(row.room.name)}</td>`;
-        html += `<td><span class="badge ${examCount >= 2 ? 'bg-primary' : 'bg-light text-dark border'}">${examType}</span></td>`;
-
-        if (row.isGroupStart) {
-            html += `<td rowspan="${row.groupSpan}"><div class="fw-bold">${escapeHtml(row.section.memberNames)}</div><div class="small text-muted">${escapeHtml(row.section.groupLabel)}</div></td>`;
-            html += `<td rowspan="${row.groupSpan}" class="text-center fw-semibold">${row.section.roomCount}</td>`;
-            html += `<td rowspan="${row.groupSpan}" class="text-center fw-semibold">${row.section.examCount}</td>`;
-        }
-
-        html += `<td>${escapeHtml(row.room.zone || '未分区')}</td>`;
-
-        if (row.isSupervisorStart) {
-            html += `<td rowspan="${row.supervisorSpan}">${escapeHtml(row.supervisorLabel)}</td>`;
-        }
-        if (idx === 0) {
-            html += `<td rowspan="${rows.length}">${escapeHtml(generalName)}</td>`;
-        }
-        html += `</tr>`;
-    });
-
-    html += `</tbody></table></div>`;
-
-    if (unassignedRooms.length > 0) {
-        html += `<div class="alert alert-warning py-2 mt-3 mb-0">仍有 <strong>${unassignedRooms.length}</strong> 间教室未分配到工作人员组，请回到步骤④处理。</div>`;
-    }
-
-    container.innerHTML = html;
-}
-
-// Utility
 function getCsrf() {
     return document.cookie.split('; ').find(row => row.startsWith('kaowu_csrf='))?.split('=')[1] || '';
 }
 
-function switchGroupingTab(tabId) {
-    const tab = document.getElementById(tabId);
-    if (tab) bootstrap.Tab.getOrCreateInstance(tab).show();
-}
 
-async function finalizeGrouping() {
-    if (!currentGroupingRecruitId) return;
-    if (!await showConfirm('确认分组', '确定完成分组？这将创建布置清单和验收记录，之后不可再修改分组。')) return;
-    const csrf = getCsrf();
-    try {
-        const res = await fetch(`/api/recruit/${currentGroupingRecruitId}/finalize-grouping`, {
-            method: 'POST', headers: { 'X-CSRF-Token': csrf }
-        });
-        const data = await res.json();
-        if (!res.ok) { showToast(data.detail || '操作失败', 'danger'); return; }
-        showToast(data.msg, 'success');
-        await loadGroupingData(currentGroupingRecruitId);
-        switchGroupingTab('tab-result-tab');
-    } catch (err) { showToast('操作失败', 'danger'); }
-}
-
-// ========== 验收总览 ==========
-
-let currentAcceptRecruitId = null;
-
-async function openAcceptancePanel(recruitId, examName) {
-    currentAcceptRecruitId = recruitId;
-    document.getElementById('acceptanceModalTitle').textContent = `验收总览 — ${examName}`;
-    document.getElementById('acceptanceModalBody').innerHTML = '<div class="text-center py-4 text-muted">加载中...</div>';
-    bootstrap.Modal.getOrCreateInstance(document.getElementById('acceptanceModal')).show();
-    await loadAcceptanceData(recruitId);
-}
-
-async function loadAcceptanceData(recruitId) {
-    try {
-        const res = await fetch(`/api/recruit/${recruitId}/acceptance/overview`);
-        if (!res.ok) throw new Error('加载失败');
-        const data = await res.json();
-        renderAcceptance(data.data || []);
-    } catch (err) {
-        document.getElementById('acceptanceModalBody').innerHTML = '<div class="text-danger text-center py-4">加载失败</div>';
-    }
-}
-
-function renderAcceptance(items) {
-    const container = document.getElementById('acceptanceModalBody');
-    if (!items || items.length === 0) {
-        container.innerHTML = '<div class="text-center py-4 text-muted">暂无数据</div>';
-        return;
-    }
-
-    const zones = {};
-    items.forEach(item => {
-        const z = item.zone_name || '无分区';
-        if (!zones[z]) zones[z] = [];
-        zones[z].push(item);
-    });
-
-    const statusMap = {
-        'pending': { label: '未提交', cls: 'bg-light text-dark border' },
-        'submitted': { label: '已提交', cls: 'bg-info' },
-        'rejected': { label: '已驳回', cls: 'bg-danger' },
-        'passed': { label: '已通过', cls: 'bg-success' },
-        'sealed': { label: '已封门', cls: 'bg-secondary' },
-    };
-
-    let html = '';
-    let totalPassed = 0;
-    for (const [zone, zoneItems] of Object.entries(zones)) {
-        html += `<div class="mb-3"><h5 class="border-bottom pb-1">🏢 ${escapeHtml(zone)}</h5>`;
-        zoneItems.forEach(item => {
-            const st = statusMap[item.status] || statusMap['pending'];
-            if (item.status === 'passed') totalPassed++;
-            html += `<div class="d-flex justify-content-between align-items-center border-bottom py-2">
-                <div>
-                    <strong>${escapeHtml(item.classroom_name)}</strong>
-                    <span class="small text-muted ms-2">👤 ${item.members.map(escapeHtml).join('、')}</span>
-                    ${item.note ? `<div class="small text-danger">❌ ${escapeHtml(item.note)}</div>` : ''}
-                </div>
-                <span class="badge ${st.cls}">${st.label}</span>
-            </div>`;
-        });
-        html += '</div>';
-    }
-    html += `<div class="text-muted small mt-2">共 ${items.length} 间教室，已通过 ${totalPassed} 间</div>`;
-
-    container.innerHTML = html;
-}
-
-document.getElementById('sealAllBtn')?.addEventListener('click', async () => {
-    if (!currentAcceptRecruitId) return;
-    if (!await showConfirm('确认封门', '确定封门吗？所有已通过的教室将被锁定。')) return;
-    const csrf = getCsrf();
-    try {
-        const res = await fetch(`/api/recruit/${currentAcceptRecruitId}/acceptance/seal`, {
-            method: 'POST',
-            headers: { 'X-CSRF-Token': csrf }
-        });
-        const data = await res.json();
-        if (!res.ok) { showToast(data.detail || '操作失败', 'danger'); return; }
-        showToast(data.msg, 'success');
-        await loadAcceptanceData(currentAcceptRecruitId);
-    } catch (err) {
-        showToast('操作失败', 'danger');
-    }
-});
-
-// ========== 考后恢复 ==========
-
-let currentRecoveryRecruitId = null;
-
-async function openRecoveryPanel(recruitId, examName) {
-    currentRecoveryRecruitId = recruitId;
-    document.getElementById('recoveryModalTitle').textContent = `考后恢复 — ${examName}`;
-    document.getElementById('recoveryModalBody').innerHTML = '<div class="text-center py-4 text-muted">加载中...</div>';
-    bootstrap.Modal.getOrCreateInstance(document.getElementById('recoveryModal')).show();
-    await loadRecoveryProgress(recruitId);
-}
-
-async function loadRecoveryProgress(recruitId) {
-    try {
-        const res = await fetch(`/api/recruit/${recruitId}/recovery-progress`);
-        if (!res.ok) throw new Error('加载失败');
-        const data = await res.json();
-        renderRecovery(data.data || []);
-    } catch (err) {
-        document.getElementById('recoveryModalBody').innerHTML = '<div class="text-danger text-center py-4">加载失败</div>';
-    }
-}
-
-function renderRecovery(items) {
-    const container = document.getElementById('recoveryModalBody');
-    if (!items || items.length === 0) {
-        container.innerHTML = '<div class="text-center py-4"><div class="text-muted mb-3">暂无恢复任务，点击「开启恢复阶段」创建</div></div>';
-        return;
-    }
-
-    const zones = {};
-    items.forEach(item => {
-        const z = item.zone_name || '无分区';
-        if (!zones[z]) zones[z] = [];
-        zones[z].push(item);
-    });
-
-    let html = '';
-    let totalDone = 0;
-    for (const [zone, zoneItems] of Object.entries(zones)) {
-        html += `<div class="mb-3"><h5 class="border-bottom pb-1">🏢 ${escapeHtml(zone)}</h5>`;
-        zoneItems.forEach(item => {
-            if (item.all_done) totalDone++;
-            html += `<div class="d-flex justify-content-between align-items-center border-bottom py-2">
-                <strong>${escapeHtml(item.classroom_name)}</strong>
-                <div class="d-flex align-items-center gap-2">
-                    <div class="progress" style="width:100px;height:8px;">
-                        <div class="progress-bar ${item.all_done ? 'bg-success' : 'bg-warning'}" style="width:${item.percent}%"></div>
-                    </div>
-                    <span class="small text-muted">${item.progress}</span>
-                </div>
-            </div>`;
-        });
-        html += '</div>';
-    }
-    html += `<div class="text-muted small mt-2">共 ${items.length} 间教室，已完成 ${totalDone} 间</div>`;
-    container.innerHTML = html;
-}
-
-document.getElementById('initRecoveryBtn')?.addEventListener('click', async () => {
-    if (!currentRecoveryRecruitId) return;
-    if (!await showConfirm('确认开启', '确定开启恢复阶段吗？所有已封门教室的恢复任务将被创建。')) return;
-    const csrf = getCsrf();
-    try {
-        const res = await fetch(`/api/recruit/${currentRecoveryRecruitId}/init-recovery`, {
-            method: 'POST',
-            headers: { 'X-CSRF-Token': csrf }
-        });
-        const data = await res.json();
-        if (!res.ok) { showToast(data.detail || '操作失败', 'danger'); return; }
-        showToast(data.msg, 'success');
-        await loadRecoveryProgress(currentRecoveryRecruitId);
-    } catch (err) {
-        showToast('操作失败', 'danger');
-    }
-});
     </script>
+    <script src="/static/recruit.js"></script>
+    <script src="/static/planner.js"></script>
+    <script src="/static/tutorial.js"></script>
     <script src="/static/cet-management.js?v=1"></script>
     <script src="/static/graduates.js?v=1"></script>
 </body>

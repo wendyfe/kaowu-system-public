@@ -1,0 +1,142 @@
+"""Regression tests use a disposable database and a temporary payment key."""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from io import BytesIO
+from pathlib import Path
+
+
+class RecruitmentTest(unittest.TestCase):
+    def test_workflow(self):
+        with tempfile.TemporaryDirectory() as db:
+            subprocess.run([sys.executable, str(Path(__file__).resolve()), '--isolated'],
+                           cwd=Path(__file__).resolve().parents[1] / 'app',
+                           env={**os.environ, 'DB_DIR': db, 'KAOWU_NEW_WORKFLOW':'1',
+                                'PYTHONPATH': '.' + os.pathsep + os.getenv('PYTHONPATH','')}, check=True)
+
+
+if __name__ == '__main__' and '--isolated' in sys.argv:
+    from cryptography.fernet import Fernet
+    from fastapi.testclient import TestClient
+    from openpyxl import load_workbook
+    os.environ['KAOWU_PAYMENT_KEY'] = Fernet.generate_key().decode()
+    import main as m
+
+    c = TestClient(m.app, follow_redirects=False)
+    path = '/api/recruit/1'
+    assert c.get('/api/export/1').status_code == 307
+    assert c.get(path+'/manual-grouping-data').status_code == 307
+    c.cookies.set('kaowu_admin', m.serializer.dumps(m.ADMIN_USERNAME))
+    assert c.post(path+'/people',json={}).status_code == 403
+    c.cookies.set('kaowu_csrf','abc')
+    c.headers['X-CSRF-Token']='abc'
+
+    def ok(resp):
+        assert resp.status_code == 200, (resp.status_code, resp.text[:250])
+        return resp.json()
+
+    with m.SessionLocal() as db:
+        db.add(m.Classroom(name='A101', building_id=1))
+        db.commit()
+    exam = dict(exam_name='测试场次',need_num=2,classroom_ids='1',exam_modes='single')
+    ok(c.post('/api/recruit/add',data=exam))
+    card='0012345678901234567'
+
+    def row(i, name):
+        return dict(name=name, student_id=f'{i:08}', phone=f'130{i:08}', qq='01234567',
+                    gender='男',has_experience=True,bank_account=card,repeat=card,bank_name='测试银行第一支行')
+
+    a,b,d = row(1,'张三'),row(2,'李四'),row(3,'王五')
+    ok(c.post(path+'/people', json=dict(action='add',rows=[a,b])))
+    assert ok(c.get('/api/recruit/admin-list'))[0]['status']=='已满员'
+    snapshot=lambda:ok(c.get(path+'/manual-grouping-data'))
+    base=snapshot()
+    zone=base['classrooms'][0]['zone']
+    plan=dict(base=base,groups=[dict(member_ids=[1,2],classroom_rc_ids=[1])],general=1,heads={zone:1},publish=True)
+    assert c.put(path+'/plan',json={**plan,'groups':plan['groups']*2}).status_code==400
+    assert snapshot()==base
+    saved=ok(c.put(path+'/plan',json=plan))
+    assert saved['is_finalized']
+    assert c.put(path+'/plan',json=plan).status_code==409
+    assert c.post('/api/my-tasks').status_code==404
+    assert c.post('/api/send-verify-code',data={'reg_id':1,'recruit_id':1}).status_code==409
+    ok(c.put(path,data=exam))
+    assert snapshot()==saved
+    with m.SessionLocal() as db:
+        assert not db.query(m.TaskProgress).count() and not db.query(m.AcceptanceRecord).count()
+        db.add(m.TrainingProgress(registration_id=1,is_completed=True))
+        db.commit()
+
+    replace=lambda person:c.post(path+'/people',json={'action':'replace','id':1,'rows':[person]})
+    assert replace(b).status_code==409
+    assert replace({**d,'repeat':'bad'}).status_code==400
+    assert snapshot()==saved
+    ok(replace(d))
+    changed=snapshot()
+    assert changed['general_supervisor_id']==3 and changed['supervisors'][0]['registration_id']==3
+    assert c.put(path+'/plan',json={**plan,'base':saved}).status_code==409
+    assert not ok(c.get('/api/recruit/admin-list'))[0]['active']
+    people=ok(c.get(path+'/registrations'))
+    assert len(people)==2 and card not in str(people)
+    assert not next(r for r in people if r['name']=='王五')['is_completed']
+    result=ok(c.post('/api/my-registrations',data={'student_id':d['student_id'],'phone':d['phone']}))
+    assert 'A101' in result['data'][0]['arrangement'] and not result['data'][0]['can_cancel']
+    roster=load_workbook(BytesIO(c.get('/api/export/1').content)).active
+    assert roster.max_column==9 and roster.max_row==3
+    assert list(roster.values)[2]==(2,'王五','00000003','男','13000000003','01234567','有',card,d['bank_name'])
+    assert roster['H3'].data_type=='s'
+    grouping=load_workbook(BytesIO(c.get(path+'/grouping-result/export').content)).active
+    assert grouping.max_column==8 and '王五' in grouping['C2'].value and grouping['H2'].value=='王五'
+    assert card not in str(list(grouping.values)) and '张三' not in str(list(roster.values)+list(grouping.values))
+    with m.SessionLocal() as db:
+        assert card not in db.get(m.Registration,3).bank_account
+        assert all(card not in event.detail for event in db.query(m.AdminEvent))
+        assert not db.query(m.TrainingProgress).count()
+    url='/api/admin/tutorials'
+    raw=b'0000ftypisom'+bytes(256)
+    key=ok(c.post(url,files={'file':('test.mp4',raw)},data={'duration':60}))['id']
+    ok(c.put(url+'/'+str(key),json={'recruit_id':1}))
+    preview=c.get(url+'/'+str(key),headers={'Range':'bytes=0-11'})
+    assert preview.status_code==206 and preview.content==raw[:12]
+    with m.SessionLocal() as db:
+        assert not db.query(m.TrainingProgress).count()
+    student=TestClient(m.app,follow_redirects=False)
+    assert student.get(url+'/'+str(key)).status_code==307
+    result=ok(student.post('/api/training/auth',data={'student_id':d['student_id'],'phone':d['phone'],'registration_id':3}))
+    assert result['status']['video_available'] and result['status']['duration_seconds']==60
+    assert student.get('/api/training/video').content==raw
+    assert c.put(url+'/'+str(key),json={'recruit_id':1}).status_code==409
+    assert c.get('/api/export/1').headers['X-Roster-Issues']=='1'
+    assert c.get('/api/export/1?ids=2').headers['X-Roster-Issues']=='0'
+    ok(c.post(path+'/manage',json={'extra':2}))
+    assert c.post(path+'/people',json=dict(action='add',rows=[row(5,'新生'),b])).status_code==409
+    assert len(ok(c.get(path+'/registrations')))==2
+    assert c.post(path+'/people',json=dict(action='remove',ids=[3])).status_code==409
+    assert c.post(path+'/people',json=dict(action='edit',base=base,id=3,rows=[d])).status_code==409
+    assert c.post('/api/recruit/add',data={**exam,'classroom_ids':'999'}).status_code==400
+    assert len(ok(c.get('/api/recruit/admin-list')))==1
+    ok(c.post(path+'/manage',json={'archive':True}))
+    assert not ok(c.get('/api/recruit/list'))
+    assert ok(c.get('/api/recruit/admin-list'))[0]['archived']
+    if os.environ.get('KW_BROWSER_TEST') == '1':
+        from recruitment_browser import smoke
+        smoke(c)
+    else:
+        # Simulate an older schema with a previously confirmed group, then restart twice.
+        import sqlite3
+        with sqlite3.connect(m.DB_PATH) as legacy:
+            legacy.execute("INSERT INTO task_progress(recruitment_classroom_id,item_key,item_name) VALUES (1,'setup','legacy')")
+            for table, col in [('recruitment','published'),('recruitment','archived'),('recruitment','tutorial_id'),
+                               ('registration','note'),('recruitment_groups','locked')]:
+                legacy.execute(f'ALTER TABLE {table} DROP COLUMN {col}')
+        for _ in range(2):
+            subprocess.run([sys.executable, '-c', """
+import main as m
+with m.SessionLocal() as db:
+    assert db.get(m.Recruitment,1).published
+    assert db.query(m.TaskProgress).count()==1
+    assert db.query(m.Registration).count()==2
+    assert '王五' in m.build_grouping_result_rows(1,db)[0]['布置分组']
+"""],check=True)
