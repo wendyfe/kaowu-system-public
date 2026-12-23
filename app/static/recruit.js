@@ -214,7 +214,11 @@ const kw = (() => {
             await api(url+'/people',{action:'remove',ids:[...chosen],base:plan});
             await refresh(); loadRecruitList();
         },'outline-danger'));
-        filters.append(bar,stats);
+        const controls = el('section');
+        Object.assign(controls.dataset,{fold:'rosterFilters',title:'名单筛选与批量操作',icon:'quiz'});
+        controls.append(bar);
+        filters.append(controls,stats);
+        window.kaowuFolds?.mount(filters);
         render();
     }
     return {by,el,btn,select,input,api,open,form,header,filters,main,person,roster,path};
@@ -228,7 +232,10 @@ function filterExams(list) {
     kw.by('examSummary').textContent=`${rows.length} 场考试　已报名 ${sum(r=>r.registered)} 人　进行中剩余 ${sum(r=>r.status==='进行中'?r.need_num-r.registered:0)} 个名额`;
     return rows;
 }
-for (const id of ['examStatus','examSearch']) kw.by(id).oninput=()=>renderRecruitList(window.latestRecruitList||[]);
+for (const id of ['examStatus','examSearch']) kw.by(id).oninput=()=>{
+    kw.by('examSummary').dispatchEvent(new Event('foldopen',{bubbles:true}));
+    renderRecruitList(window.latestRecruitList||[]);
+};
 
 // A single action menu lives outside the scrollable results table. It is
 // removed on dismissal so a refresh cannot act on a stale recruitment row.
@@ -376,8 +383,8 @@ function recruitActions(td,x) {
                 publishPicker.clear();
                 publishSelections=Object.fromEntries(x.classrooms.map(c=>[c.classroom_id,c.exam_mode]));
                 await loadPublishClassroomTree();
-                bootstrap.Collapse.getOrCreateInstance(by('publishBox'),{toggle:false}).show();
-                by('examSearch').scrollIntoView();
+                by('publishBox').dispatchEvent(new Event('foldopen'));
+                by('publishBox').scrollIntoView();
             }
         } catch(err) { alert(err.message); }
     }

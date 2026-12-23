@@ -75,10 +75,9 @@ async function loadTutorial(previewId) {
             btn('用当前时间出题',()=>{
                 player.pause();resetTrainingQuestionForm();
                 by('trainingQuestionTrigger').value=formatTrainingSeconds(Math.floor(player.currentTime));
-                bootstrap.Collapse.getOrCreateInstance(by('trainingQuestionManager'),{toggle:false}).show();
                 by('trainingQuestionPrompt').focus();
             }));
-        box.replaceChildren(el('h4','培训视频'),bar,info,player,tools);
+        box.replaceChildren(bar,info,player,tools);
         preview();
     } catch(e){box.textContent=e.message;}
 }

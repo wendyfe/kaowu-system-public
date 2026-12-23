@@ -7,8 +7,10 @@
     <title>考务工作人员报名 - 考务报名管理系统</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="/static/style.css?v=3" rel="stylesheet">
-    <link rel="stylesheet" href="/static/aurora.css?v=8">
-    <script defer src="/static/aurora.js?v=8"></script>
+    <link rel="stylesheet" href="/static/aurora.css?v=10">
+    <link rel="stylesheet" href="/static/folds.css?v=1">
+    <script defer src="/static/aurora.js?v=9"></script>
+    <script defer src="/static/folds.js?v=1"></script>
 </head>
 
 <body class="page-student">
@@ -46,8 +48,9 @@
                 学号8位数字，手机号11位数字，QQ号纯数字（用于接收取消报名验证码）
             </div>
 
-            <div class="card p-5 mb-4">
-                <div class="d-flex align-items-center justify-content-between mb-4"><h3 class="m-0">报名信息</h3><a href="#myRegForm" class="aur-link">查询报名 ↓</a></div>
+            <div class="d-flex justify-content-end mb-2"><a href="#myRegForm" class="aur-link">查询报名 ↓</a></div>
+            <div data-stack="报名与查询">
+            <div data-fold="register" data-title="报名信息" data-icon="quiz">
             <form id="regForm">
                 <div class="mb-3">
                     <label class="form-label">考试项目</label>
@@ -96,8 +99,7 @@
         </div>
 <!-- end regForm card -->
 
-        <div class="card p-5">
-            <h3 class="mb-4">查询我的报名记录</h3>
+        <div data-fold="lookup" data-title="查询我的报名记录" data-icon="folder" data-closed>
             <form id="myRegForm" class="mb-4">
                 <div class="mb-3">
                     <label class="form-label">学号</label>
@@ -110,6 +112,7 @@
                 <button type="submit" class="btn btn-custom w-100">查询</button>
             </form>
             <div id="myList"></div>
+        </div>
         </div>
 
     </div>

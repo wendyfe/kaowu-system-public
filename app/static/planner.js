@@ -150,7 +150,11 @@ async function openPlanner(exam) {
     bar.append(size,btn('分配剩余人员',()=>autoPeople(false)),btn('重排未锁定组',()=>autoPeople(true)),
         btn('自动分教室',autoRooms),btn('＋ 新增小组',()=>edit(()=>{active=draft.groups.push(group())-1;})),
         search,zone,level);
-    filters.append(heads,bar,summary);
+    const rules=el('section');
+    Object.assign(rules.dataset,{fold:'plannerRules',title:'负责人、分组规则与筛选',icon:'quiz'});
+    rules.append(heads,bar);
+    filters.append(rules,summary);
+    window.kaowuFolds?.mount(filters);
     main.className='board';
     function render() {
         const groups=draft.groups;
@@ -201,7 +205,13 @@ async function openPlanner(exam) {
             });
             grid.append(card);
         });
-        main.replaceChildren(pool,grid);
+        const pending=el('section'), assignedGroups=el('section');
+        Object.assign(pending.dataset,{fold:'plannerPool',title:'待安排',icon:'folder',summary:available.length+' 人 · '+unassigned.length+' 间'});
+        Object.assign(assignedGroups.dataset,{fold:'plannerGroups',title:'分组结果',icon:'desk',summary:groups.length+' 组'});
+        pending.append(pool);
+        assignedGroups.append(grid);
+        main.replaceChildren(pending,assignedGroups);
+        window.kaowuFolds?.mount(main);
     }
     render();
 }

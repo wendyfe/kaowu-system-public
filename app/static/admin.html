@@ -340,8 +340,10 @@
         }
     </style>
     <link rel="stylesheet" href="/static/recruit.css">
-    <link rel="stylesheet" href="/static/aurora.css?v=9">
+    <link rel="stylesheet" href="/static/aurora.css?v=10">
+    <link rel="stylesheet" href="/static/folds.css?v=1">
     <script defer src="/static/aurora.js?v=9"></script>
+    <script defer src="/static/folds.js?v=1"></script>
 </head>
 <body class="page-admin">
 
@@ -483,14 +485,15 @@
             <div class="content-wrapper">
                 <div class="container mt-5 mb-5">
 
-                <div class="aur-search d-flex flex-wrap gap-2 align-items-center mb-3">
+                <div data-stack="招募模块">
+                <section data-fold="filters" data-title="搜索与筛选" data-icon="chart">
+                <div class="d-flex flex-wrap gap-2 align-items-center">
                     <input id="examSearch" aria-label="搜索考试名称" class="form-control w-auto" placeholder="搜索考试名称">
                     <select id="examStatus" aria-label="筛选考试状态" class="form-select w-auto"><option value="">当前考试</option><option>进行中</option><option>已满员</option><option>已截止</option><option>已关闭</option><option>已归档</option><option>全部</option></select>
                     <button class="btn btn-outline-secondary" onclick="loadRecruitList()">刷新</button>
-                    <button class="btn btn-primary ms-auto" data-bs-toggle="collapse" data-bs-target="#publishBox">＋ 发布新招募</button>
                 </div>
-                <div class="collapse card p-4 mb-4" id="publishBox">
-            <h3 class="mb-4">发布新招募</h3>
+                </section>
+                <div id="publishBox" data-fold="publish" data-title="发布新招募" data-icon="quiz" data-closed>
             <form id="addRecruitForm">
                 <div class="row g-4">
                     <div class="col-md-5">
@@ -556,8 +559,8 @@
         </div>
 
         <!-- 招募列表 -->
-        <div class="card p-5">
-            <h4 id="examSummary" class="mb-4"></h4>
+        <div data-fold="exams" data-title="招募列表" data-icon="desk">
+            <span id="examSummary" hidden></span>
             <div class="row">
                 <div class="col-12">
             <div class="table-responsive">
@@ -579,35 +582,20 @@
             </div>
             </div><!-- /.col-12 -->
         </div><!-- /.row -->
-    </div><!-- /.card p-5 -->
+    </div>
+                </div><!-- /招募模块 -->
             </div><!-- /.container -->
         </div><!-- /content-wrapper -->
     </div><!-- /recruit-panel -->
 
         <!-- 培训进度 -->
         <div class="tab-pane fade" id="training-panel" role="tabpanel">
-            <div class="container mt-4 mb-5">
-                <div class="card p-4 mb-4">
-                    <div class="d-flex flex-column flex-md-row justify-content-between align-items-stretch align-items-md-center gap-3">
-                        <h3 class="mb-0 text-nowrap">培训进度</h3>
-                        <div class="training-filter-actions d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2 ms-md-auto">
-                            <select id="trainingRecruitFilter" class="form-select form-select-sm">
-                                <option value="">全部招募</option>
-                            </select>
-                            <button type="button" id="refreshTrainingBtn" class="btn btn-sm btn-outline-primary text-nowrap flex-shrink-0">刷新</button>
-                        </div>
-                    </div>
-                </div>
-                <div class="card p-4 mb-4">
-                    <div id="videoAdmin" class="mb-4 border-bottom pb-3"></div>
-                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
-                        <h4 class="mb-0">视频节点题</h4>
-                        <div class="d-flex gap-2">
-                            <button type="button" id="resetTrainingQuestionFormBtn" class="btn btn-sm btn-outline-secondary">新增题目</button>
-                            <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="collapse" data-bs-target="#trainingQuestionManager" aria-expanded="false" aria-controls="trainingQuestionManager" id="trainingQuestionToggleBtn">展开</button>
-                        </div>
-                    </div>
-                    <div class="collapse" id="trainingQuestionManager">
+            <div class="container mt-4 mb-5 fold-stack" data-stack="培训模块">
+                <section data-fold="videos" data-title="培训视频" data-icon="play">
+                    <div id="videoAdmin"></div>
+                </section>
+                <section data-fold="questions" data-title="视频节点题" data-icon="quiz" data-closed>
+                    <div id="trainingQuestionManager">
                         <form id="trainingQuestionForm" class="row g-3 mb-3">
                             <input type="hidden" id="trainingQuestionId">
                             <div class="col-md-5">
@@ -638,6 +626,7 @@
                                 <textarea id="trainingQuestionOptions" class="form-control" rows="4" placeholder="选项 A&#10;选项 B&#10;选项 C&#10;选项 D" required></textarea>
                             </div>
                             <div class="col-12 d-flex gap-2">
+                                <button type="button" id="resetTrainingQuestionFormBtn" class="btn btn-sm btn-outline-secondary">新增题目</button>
                                 <button type="submit" class="btn btn-sm btn-custom">保存题目</button>
                                 <button type="button" id="cancelTrainingQuestionEditBtn" class="btn btn-sm btn-outline-secondary" style="display:none;">取消编辑</button>
                             </div>
@@ -659,7 +648,14 @@
                         </div>
                         <div id="trainingQuestionEmpty" class="text-center py-3 text-muted" style="display:none;">暂无题目</div>
                     </div>
-                </div>
+                </section>
+                <section data-fold="progress" data-title="学习进度" data-icon="chart">
+                        <div class="training-filter-actions d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2 ms-md-auto">
+                            <select id="trainingRecruitFilter" class="form-select form-select-sm">
+                                <option value="">全部招募</option>
+                            </select>
+                            <button type="button" id="refreshTrainingBtn" class="btn btn-sm btn-outline-primary text-nowrap flex-shrink-0">刷新</button>
+                        </div>
                 <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-5 g-3 mb-4">
                     <div class="col"><button type="button" class="card p-3 w-100 text-start border training-summary-card active" data-training-status-filter="all"><span class="text-muted small">总报名人数</span><span class="fs-4 fw-bold" id="trainingTotal">0</span></button></div>
                     <div class="col"><button type="button" class="card p-3 w-100 text-start border training-summary-card" data-training-status-filter="completed"><span class="text-muted small">已完成培训</span><span class="fs-4 fw-bold text-success" id="trainingCompleted">0</span></button></div>
@@ -667,7 +663,6 @@
                     <div class="col"><button type="button" class="card p-3 w-100 text-start border training-summary-card" data-training-status-filter="not_started"><span class="text-muted small">未开始</span><span class="fs-4 fw-bold text-secondary" id="trainingNotStarted">0</span></button></div>
                     <div class="col"><div class="card p-3 h-100"><div class="text-muted small">完成率</div><div class="fs-4 fw-bold" id="trainingRate">0%</div></div></div>
                 </div>
-                <div class="card p-4">
                     <div class="table-responsive">
                         <table class="table table-hover align-middle" id="trainingTable">
                             <thead>
@@ -688,7 +683,7 @@
                         </table>
                     </div>
                     <div id="trainingEmpty" class="text-center py-4 text-muted" style="display:none;">暂无报名记录</div>
-                </div>
+                </section>
             </div>
         </div>
 
@@ -696,8 +691,8 @@
         <div class="tab-pane fade" id="classroom-panel" role="tabpanel">
             <div class="container mt-4 mb-5">
                 <!-- 批量导入 -->
-                <div class="card p-4 mb-4">
-                    <h3 class="mb-3">批量导入教室</h3>
+                <div data-stack>
+                <div data-fold="classroomImport" data-title="批量导入教室" data-icon="folder" data-closed>
                     <form id="importForm">
                         <div class="mb-3">
                             <label class="form-label">选择 Excel 文件</label>
@@ -711,22 +706,13 @@
                     </form>
                 </div>
 
-                <!-- 教室列表 -->
-                <div class="card p-4">
+                </div>
+                <div>
                     <div class="d-flex justify-content-between align-items-center mb-3">
-                        <h3 class="mb-0">教室列表</h3>
+                        <h3 class="mb-0 fs-5 fw-bold">教室列表</h3>
                         <button class="btn btn-custom btn-sm" id="addClassroomBtn">+ 添加教室</button>
                     </div>
-                    <div id="classroomList"></div>
-                    <template id="buildingHeading">
-                        <h4 class="room-heading">
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <path d="M2 21h20M5 21V5l10-2v18m0-13 5 2v11M9 8h2m-2 4h2m-2 9v-5h2v5"/>
-                            </svg>
-                            <span></span>
-                            <small></small>
-                        </h4>
-                    </template>
+                    <div id="classroomList" data-stack="教学楼"></div>
                     <template id="roomCard">
                         <article class="room-tile">
                             <div class="room-title"><strong></strong><span class="room-state"></span></div>
@@ -761,8 +747,9 @@
                     <div id="toolPinNotConfigured" class="alert alert-warning mt-3 mb-0 d-none">工具页 PIN 未配置，请先在环境变量中设置 KAOWU_TOOLS_PIN。</div>
                 </div>
 
-                <div id="toolHome" class="d-none">
-                    <div class="tool-home-grid">
+                <div id="toolHome" class="d-none fold-stack" data-stack="工具分类">
+                    <section data-fold="exam" data-title="考场安排" data-icon="desk">
+                        <div class="tool-home-grid">
                         <button type="button" class="tool-tile" data-tool-target="toolInvigilatorPage">
                             <span class="tool-icon" aria-hidden="true">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></svg>
@@ -775,6 +762,10 @@
                             </span>
                             <span class="tool-title">考场桌贴生成</span>
                         </button>
+                        </div>
+                    </section>
+                    <section data-fold="scores" data-title="成绩与学籍" data-icon="chart">
+                        <div class="tool-home-grid">
                         <button type="button" class="tool-tile" data-tool-target="toolCetPage">
                             <span class="tool-icon" aria-hidden="true">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 16v-5"/><path d="M12 16V8"/><path d="M17 16v-3"/></svg>
@@ -805,6 +796,10 @@
                             </span>
                             <span class="tool-title">四六级成绩查询</span>
                         </button>
+                        </div>
+                    </section>
+                    <section data-fold="files" data-title="文件与备份" data-icon="folder">
+                        <div class="tool-home-grid">
                         <button type="button" class="tool-tile" data-tool-target="toolMergePage">
                             <span class="tool-icon" aria-hidden="true">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h1"/><path d="M3 12h1"/><path d="M3 18h1"/></svg>
@@ -823,7 +818,8 @@
                             </span>
                             <span class="tool-title">数据备份</span>
                         </button>
-                    </div>
+                        </div>
+                    </section>
                 </div>
 
                 <div id="toolBackupPage" class="tool-detail d-none">
@@ -831,17 +827,19 @@
                         <h3>数据备份</h3>
                         <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
-                    <div class="tool-card">
-                        <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
+                    <div data-stack>
+                        <div class="tool-card d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
                             <div>
                                 <div class="fw-semibold">当前数据库快照</div>
                                 <div class="form-text">备份会加密后提交并推送到 GitHub 备份仓库。</div>
                             </div>
                             <button type="button" class="btn btn-custom" id="backupNowBtn" data-default-label="立即备份">立即备份</button>
                         </div>
+                        <section data-fold="backups" data-title="备份状态" data-icon="folder">
                         <div id="backupStatusBox" class="tool-precheck-box">
                             <div class="text-muted">加载中...</div>
                         </div>
+                        </section>
                     </div>
                 </div>
 
@@ -850,8 +848,8 @@
                         <h3>监考员分配</h3>
                         <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
-                    <div class="tool-card">
-                        <div class="invigilator-workspace">
+                    <div class="fold-stack" data-stack="分配设置">
+                        <section data-fold="upload" data-title="上传名单与考场" data-icon="folder">
                             <form id="toolInvigilatorForm" data-download-name="监考员分配结果.xlsx">
                                 <div class="mb-3">
                                     <label class="form-label">监考员表</label>
@@ -877,9 +875,8 @@
                                 </div>
                                 <button type="submit" class="btn btn-custom" data-default-label="生成分配表">生成分配表</button>
                             </form>
-                            <div>
-                                <div class="mb-3">
-                                    <h4>分配规则</h4>
+                        </section>
+                        <section data-fold="rules" data-title="分配规则" data-icon="quiz" data-closed>
                                     <div class="invigilator-rule-grid">
                                         <div class="invigilator-rule">
                                             <strong>乙位女性</strong>
@@ -898,7 +895,7 @@
                                             <span>尽量避免甲乙同学院，必要时列入降级说明。</span>
                                         </div>
                                     </div>
-                                </div>
+                        </section>
                                 <div id="invigilatorProgress" class="invigilator-progress d-none mb-3">
                                     <div class="d-flex align-items-center gap-2">
                                         <div class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></div>
@@ -911,8 +908,8 @@
                                         <div class="invigilator-step" data-step="download">下载</div>
                                     </div>
                                 </div>
+                        <section data-fold="results" data-title="生成结果" data-icon="chart" data-closed>
                                 <div id="invigilatorResult" class="d-none">
-                                    <h4>生成结果</h4>
                                     <div class="invigilator-result-grid mb-3" id="invigilatorResultStats"></div>
                                     <div class="invigilator-save-status mb-2" id="invigilatorSaveStatus"></div>
                                     <div class="d-flex flex-wrap gap-2">
@@ -921,8 +918,9 @@
                                         <button type="button" class="btn btn-outline-danger btn-sm" id="invigilatorClearResult">清空结果</button>
                                     </div>
                                 </div>
-                            </div>
-                        </div>
+                            <p class="fold-empty">生成分配表后，可在这里微调人员并导出最终表。</p>
+                            <div id="invigilatorEditor" class="invigilator-table-wrap d-none mt-3"></div>
+                        </section>
                         <div id="invigilatorDraftBanner" class="invigilator-draft-banner d-none mt-3">
                             <div class="d-flex flex-wrap justify-content-between gap-2 align-items-center">
                                 <div>
@@ -935,7 +933,6 @@
                                 </div>
                             </div>
                         </div>
-                        <div id="invigilatorEditor" class="invigilator-table-wrap d-none mt-3"></div>
                     </div>
                 </div>
 
@@ -944,8 +941,9 @@
                         <h3>考场桌贴生成</h3>
                         <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
-                    <div class="tool-card">
-                        <form id="toolSeatLabelsForm" data-download-name="考场桌贴.pdf">
+                    <div>
+                        <form id="toolSeatLabelsForm" data-download-name="考场桌贴.pdf" class="fold-stack" data-stack="桌贴设置">
+                            <section data-fold="layout" data-icon="desk" data-title="内容与排版">
                             <div class="mb-3">
                                 <label class="form-label">内容类型</label>
                                 <div class="tool-mode-group w-100" role="group">
@@ -997,6 +995,8 @@
                                 </div>
                             </div>
 
+                            </section>
+                            <section data-fold="rooms" data-title="考场与名单" data-icon="folder">
                             <div class="row g-3 mb-3">
                                 <div id="seatNumberFields" class="col-sm-6">
                                     <label class="form-label">考场数量</label>
@@ -1035,10 +1035,12 @@
                                 <div id="seatPrecheckResult" class="tool-precheck-box mt-3 d-none"></div>
                             </div>
 
+                            </section>
                             <div id="seatLoginNotice" class="alert alert-warning mt-3" role="alert" hidden>
                                 管理员登录已失效。<a href="/admin/login" target="_blank" rel="noopener" class="alert-link">在新标签页重新登录</a>，再回到本页重试。若工具已锁定，请在新标签页解锁工具。
                             </div>
-                            <div class="bg-light border rounded p-3 my-3" aria-live="polite">
+                            <section data-fold="print" data-title="打印预估与导出" data-icon="print">
+                            <div class="bg-light border rounded p-3 mb-3" aria-live="polite">
                                 <div class="fw-semibold" id="seatEstimate"></div>
                                 <div class="small text-muted mt-1" id="seatSpec"></div>
                             </div>
@@ -1047,6 +1049,7 @@
                                 <button type="button" class="btn btn-outline-danger" id="seatExceptions" hidden>预览异常桌贴</button>
                                 <button type="submit" class="btn btn-custom" id="seatGenerateBtn">生成桌贴 PDF</button>
                             </div>
+                            </section>
                         </form>
                         <dialog id="seatDialog" aria-labelledby="seatDialogTitle" class="border-0 rounded shadow p-4" style="width:min(94vw,960px)">
                             <h5 id="seatDialogTitle"></h5>
@@ -1061,7 +1064,8 @@
                         <h3>四六级通过率统计</h3>
                         <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
-                    <div class="tool-card">
+                    <div data-stack>
+                        <section data-fold="cetPassRateFormOptions" data-title="统计条件" data-icon="folder">
                         <form id="cetPassRateForm">
                             <div class="row g-3">
                                 <div class="col-md-4">
@@ -1105,7 +1109,10 @@
                                 <button type="button" class="btn btn-outline-primary" id="passRateExportBtn">导出 Excel</button>
                             </div>
                         </form>
+                        </section>
+                        <section data-fold="passRateResultBox" data-title="统计结果" data-icon="chart" class="fold-output">
                         <div id="passRateResult" class="mt-3"></div>
+                        </section>
                     </div>
                 </div>
 
@@ -1114,7 +1121,8 @@
                         <h3>单次考试通过率统计</h3>
                         <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
-                    <div class="tool-card">
+                    <div data-stack>
+                        <section data-fold="cetSingleExamFormOptions" data-title="考试与统计条件" data-icon="folder">
                         <form id="cetSingleExamForm">
                             <div class="row g-3 align-items-end">
                                 <div class="col-md-8">
@@ -1132,7 +1140,10 @@
                                 </div>
                             </div>
                         </form>
+                        </section>
+                        <section data-fold="singleExamResultBox" data-title="统计结果" data-icon="chart" class="fold-output">
                         <div id="singleExamResult" class="mt-3"></div>
+                        </section>
                     </div>
                 </div>
 
@@ -1141,7 +1152,8 @@
                         <h3>工作簿中多表合并</h3>
                         <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
-                    <div class="tool-card">
+                    <div data-stack>
+                        <section data-fold="toolMergeFormOptions" data-title="上传工作簿" data-icon="folder">
                         <form id="toolMergeForm" data-download-name="工作簿多表合并结果.xlsx">
                             <div class="mb-3">
                                 <label class="form-label">Excel 工作簿</label>
@@ -1150,6 +1162,7 @@
                             </div>
                             <button type="submit" class="btn btn-custom" data-default-label="生成合并工作簿">生成合并工作簿</button>
                         </form>
+                        </section>
                     </div>
                 </div>
 
@@ -1158,7 +1171,8 @@
                         <h3>教职工信息表清洗</h3>
                         <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
-                    <div class="tool-card">
+                    <div data-stack>
+                        <section data-fold="toolStaffRosterFormOptions" data-title="上传教职工信息表" data-icon="folder">
                         <form id="toolStaffRosterForm" data-download-name="教职工信息表清洗结果.xlsx">
                             <div class="mb-3">
                                 <label class="form-label">系统导出的教职工 Excel</label>
@@ -1167,6 +1181,7 @@
                             </div>
                             <button type="submit" class="btn btn-custom" data-default-label="生成清洗结果">生成清洗结果</button>
                         </form>
+                        </section>
                     </div>
                 </div>
 
@@ -1200,6 +1215,7 @@
                         <div id="cetScoreBatchList"></div>
                     </section>
                     <section class="tool-card" id="cetDetails" data-cet-panel hidden>
+                        <div data-stack><section data-fold="cetDetailFiltersBox" data-title="成绩筛选" data-icon="quiz">
                         <form id="cetDetailFilters">
                             <div class="row g-2 mb-2">
                                 <div class="col-md-5"><select name="batch_id" aria-label="成绩批次" class="form-select" required></select></div>
@@ -1215,6 +1231,7 @@
                                 <div class="col-md-3 d-flex gap-2"><button class="btn btn-primary">查询</button><button type="button" class="btn btn-outline-secondary" id="cetClear">重置</button></div>
                             </div>
                         </form>
+                        </section></div>
                         <div class="d-flex justify-content-between align-items-center gap-2 my-3">
                             <span id="cetCount" class="text-muted small"></span>
                             <button class="btn btn-outline-success btn-sm" id="cetFilteredExport">导出筛选结果</button>
@@ -1236,6 +1253,7 @@
                         </form>
                     </dialog>
                     <div class="tool-card" id="cetImport" data-cet-panel hidden>
+                        <div data-stack><section data-fold="cetScoreUploadFormBox" data-title="导入成绩设置" data-icon="quiz">
                         <form id="cetScoreUploadForm">
                             <div class="mb-3">
                                 <label class="form-label">成绩 DBF 文件</label>
@@ -1293,6 +1311,7 @@
                                 <button type="submit" class="btn btn-custom" id="cetCommit" disabled>确认导入</button>
                             </div>
                         </form>
+                        </section></div>
                         <div id="cetScorePrecheckResult" class="mt-3"></div>
                     </div>
                 </div>
@@ -1320,6 +1339,7 @@
                         <div id="gradList"></div>
                     </div>
                     <div id="gradStudents" class="tool-card" data-grad-panel hidden>
+                        <div data-stack><section data-fold="gradFiltersBox" data-title="学生筛选" data-icon="quiz">
                         <form id="gradFilters" class="row g-2 mb-3">
                             <div class="col-6 col-lg-3"><select name="grade" aria-label="届别" class="form-select"></select></div>
                             <div class="col-6 col-lg-3"><select name="education_level" aria-label="培养层次" class="form-select"></select></div>
@@ -1333,13 +1353,13 @@
                                 <button type="button" class="btn btn-outline-success" id="gradExport">导出筛选结果</button>
                             </div>
                         </form>
+                        </section></div>
                         <div id="gradRows"></div>
                         <div id="gradPaging" class="d-flex justify-content-end align-items-center gap-2"></div>
                     </div>
-                    <div id="gradImport" data-grad-panel hidden>
-                        <div class="tool-card mb-3">
+                    <div id="gradImport" data-grad-panel data-stack hidden>
+                        <div data-fold="gradFilesBox" data-title="导入毕业生名单" data-icon="folder">
                             <div class="d-flex align-items-center justify-content-between">
-                                <h4>导入毕业生名单</h4>
                                 <a href="/api/tools/graduates/template" download="毕业生名单模板.xlsx">下载模板</a>
                             </div>
                             <p class="text-muted small">读取每个文件的首个工作表，第一行为表头。身份证号码和学号请使用文本格式。同一届的多个文件将合并预检。</p>
@@ -1378,7 +1398,8 @@
                         <h3>四六级成绩查询</h3>
                         <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
-                    <div class="tool-card">
+                    <div data-stack>
+                        <section data-fold="studentScoreQueryFormOptions" data-title="查询条件" data-icon="folder">
                         <form id="studentScoreQueryForm" class="row g-3 align-items-end">
                             <div class="col-md-8">
                                 <label class="form-label">身份证号</label>
@@ -1388,7 +1409,10 @@
                                 <button type="submit" class="btn btn-custom w-100" data-default-label="查询">查询</button>
                             </div>
                         </form>
+                        </section>
+                        <section data-fold="studentScoreResultBox" data-title="查询结果" data-icon="chart" class="fold-output">
                         <div id="studentScoreResult" class="table-responsive mt-3"></div>
+                        </section>
                     </div>
                 </div>
             </div>
@@ -1686,7 +1710,7 @@
             document.getElementById("trainingQuestionCorrect").value = "0";
             document.getElementById("trainingQuestionActive").checked = true;
             document.getElementById("cancelTrainingQuestionEditBtn").style.display = "none";
-            bootstrap.Collapse.getOrCreateInstance(document.getElementById("trainingQuestionManager"), { toggle: false }).show();
+            document.getElementById("trainingQuestionManager").dispatchEvent(new Event("foldopen", {bubbles:true}));
         }
 
         function fillTrainingQuestionForm(question) {
@@ -1697,7 +1721,7 @@
             document.getElementById("trainingQuestionCorrect").value = String(question.correct_option_index || 0);
             document.getElementById("trainingQuestionActive").checked = Boolean(question.is_active);
             document.getElementById("cancelTrainingQuestionEditBtn").style.display = "";
-            bootstrap.Collapse.getOrCreateInstance(document.getElementById("trainingQuestionManager"), { toggle: false }).show();
+            document.getElementById("trainingQuestionManager").dispatchEvent(new Event("foldopen", {bubbles:true}));
             document.getElementById("trainingQuestionPrompt").focus();
         }
 
@@ -2110,7 +2134,8 @@
                 publishSelections = {};
                 publishPicker.clear();
                 loadPublishClassroomTree();
-                bootstrap.Collapse.getOrCreateInstance(document.getElementById("publishBox"), {toggle:false}).hide();
+                document.getElementById("publishBox").dispatchEvent(new Event("foldclose"));
+                document.getElementById("examSummary").dispatchEvent(new Event("foldopen", {bubbles:true}));
                 loadRecruitList();
             } catch (err) {
                 showToast("发布失败，请重试", 'danger');
@@ -2137,13 +2162,6 @@
                 renderTrainingOverviewRows();
             });
         });
-        document.getElementById("trainingQuestionManager")?.addEventListener("shown.bs.collapse", () => {
-            document.getElementById("trainingQuestionToggleBtn").textContent = "收起";
-        });
-        document.getElementById("trainingQuestionManager")?.addEventListener("hidden.bs.collapse", () => {
-            document.getElementById("trainingQuestionToggleBtn").textContent = "展开";
-        });
-
         // 页面加载时获取列表
         loadRecruitList();
 
@@ -2217,16 +2235,15 @@
                 building.count++;
                 if (room.is_enabled !== false) building.enabled++;
             }
-            for (const building of buildings.values()) {
+            for (const [buildingId, building] of buildings) {
                 const section = document.createElement('section');
-                section.className = 'room-building';
-                const heading = document.getElementById('buildingHeading').content.firstElementChild.cloneNode(true);
                 const single = building.zones.size === 1;
                 const firstZone = building.zones.keys().next().value;
                 const title = building.name || (single && firstZone !== '无分区' ? firstZone : '未指定教学楼');
-                heading.querySelector('span').textContent = title;
-                heading.querySelector('small').textContent = `共 ${building.count} 间 · 已启用 ${building.enabled} 间`;
-                section.append(heading);
+                Object.assign(section.dataset, {
+                    fold:'building-' + buildingId, title, icon:'desk',
+                    summary:`共 ${building.count} 间 · 已启用 ${building.enabled} 间`
+                });
                 for (const [zone, rooms] of building.zones) {
                     if (!single || (zone !== title && zone !== '无分区')) {
                         const label = document.createElement('h5');
@@ -2241,6 +2258,7 @@
                 }
                 container.append(section);
             }
+            window.kaowuFolds?.mount(container);
         }
 
         async function loadClassroomList() {
@@ -4215,9 +4233,9 @@ function getCsrf() {
 
 
     </script>
-    <script src="/static/recruit.js?v=8"></script>
-    <script src="/static/planner.js?v=8"></script>
-    <script src="/static/tutorial.js?v=4"></script>
+    <script src="/static/recruit.js?v=9"></script>
+    <script src="/static/planner.js?v=9"></script>
+    <script src="/static/tutorial.js?v=5"></script>
     <script src="/static/cet-management.js?v=1"></script>
     <script src="/static/graduates.js?v=1"></script>
 </body>

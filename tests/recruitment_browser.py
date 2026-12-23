@@ -37,6 +37,13 @@ def smoke(client):
         # The floating lens should never obscure the workspace by default.
         page.locator('.aur-ball').wait_for()
         assert not page.locator('#addRecruitForm').is_visible()
+        publish = page.locator('[aria-controls="fold-publish"]')
+        publish.click()
+        page.fill('#publishBox [name=exam_name]', '折叠测试')
+        publish.click()
+        publish.click()
+        assert page.input_value('#publishBox [name=exam_name]') == '折叠测试'
+        publish.click()
         more = page.locator('.exam-more').first
         more.click()
         menu = page.locator('#exam-actions')
@@ -77,6 +84,11 @@ def smoke(client):
         click('分组')
         page.locator('.kwgroup').first.wait_for()
         click('重排未锁定组')
+        groups = page.locator('[aria-controls="fold-plannerGroups"]')
+        before = page.locator('.kwgroups').text_content()
+        groups.click()
+        groups.click()
+        assert page.locator('.kwgroups').text_content() == before
         click('自动分教室')
         click('撤销')
         click('撤销')
@@ -100,11 +112,26 @@ def smoke(client):
         player.evaluate('v=>{v.muted=true;v.currentTime=2;return v.play()}')
         page.wait_for_function("document.querySelector('#videoAdmin video').currentTime > 2.3")
         assert player.evaluate('v=>v.playbackRate') == 1.5
+        videos = page.locator('[aria-controls="fold-videos"]')
+        videos.click()
+        assert player.evaluate('v=>v.paused')
+        videos.click()
         click('用当前时间出题')
+        questions = page.locator('[aria-controls="fold-questions"]')
+        assert questions.get_attribute('aria-expanded') == 'true'
         assert page.locator('#trainingQuestionTrigger').input_value()
+        page.fill('#trainingQuestionPrompt', '保留草稿')
+        click('全部收起')
+        assert page.locator('#trainingQuestionManager').evaluate('el=>!!el.closest("[inert]")')
+        questions.click()
+        assert page.input_value('#trainingQuestionPrompt') == '保留草稿'
         page.locator('#classroom-tab').click()
         room = page.locator('.room-tile').first
         room.wait_for()
+        building = page.locator('#classroomList .fold-trigger').first
+        building.click()
+        assert building.get_attribute('aria-expanded') == 'false'
+        building.click()
         assert room.locator('.room-state').inner_text() == '已启用'
         room.locator('.classroom-edit').click()
         page.locator('#classroomModal.show').wait_for()
@@ -137,14 +164,27 @@ def check_aurora(page, origin):
     page.mouse.up()
     page.wait_for_function("JSON.parse(localStorage.getItem('kaowu.aurora.v1'))?.x > 0")
     page.locator('.aur-toggle').click()
+    page.route('**/api/training/status', lambda route: route.fulfill(json={
+        'name':'测试', 'student_id':'00000001', 'video_available':False,
+        'duration_seconds':100, 'max_watched_seconds':30, 'questions':[]
+    }))
     for path in ['/', '/student', '/training', '/admin/login']:
         page.goto(origin + path)
         page.locator('.aur-toggle').wait_for()
         assert ball.is_hidden()
+        if path == '/training':
+            playback = page.locator('[aria-controls="fold-learning"]')
+            playback.click()
+            assert '30%' in playback.text_content()
+            assert page.locator('#videoMissing').is_visible()
+            playback.click()
         if path == '/student':
             for choice in ('studentFemale', 'studentMale', 'experienced', 'newStudent'):
                 page.locator(f'label[for="{choice}"]').click()
                 assert page.locator('#' + choice).is_checked()
+            page.locator('a[href="#myRegForm"]').click()
+            page.locator('#myStudentId').wait_for()
+            assert page.evaluate("document.activeElement.id") == 'myStudentId'
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.locator('.aur-toggle').click()
     page.wait_for_timeout(400)
