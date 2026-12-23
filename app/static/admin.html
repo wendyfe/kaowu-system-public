@@ -38,10 +38,6 @@
         .sortable-ghost {
             opacity: 0.4;
         }
-        .classroom-card:hover {
-            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
-            transition: box-shadow 0.15s;
-        }
         .group-classroom-drop {
             border: 2px dashed #dee2e6 !important;
             transition: border-color 0.15s;
@@ -336,11 +332,6 @@
             grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
             gap: 10px;
         }
-        .tool-mode-group .btn {
-            text-align: left;
-            border-radius: 8px !important;
-            padding: 12px 14px;
-        }
         .tool-precheck-box {
             border: 1px solid #e9ecef;
             border-radius: 8px;
@@ -349,8 +340,8 @@
         }
     </style>
     <link rel="stylesheet" href="/static/recruit.css">
-    <link rel="stylesheet" href="/static/aurora.css?v=4">
-    <script defer src="/static/aurora.js?v=4"></script>
+    <link rel="stylesheet" href="/static/aurora.css?v=9">
+    <script defer src="/static/aurora.js?v=9"></script>
 </head>
 <body class="page-admin">
 
@@ -370,12 +361,12 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title" id="confirmTitle">确认操作</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" aria-label="关闭" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body" id="confirmMessage"></div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-                    <button type="button" class="btn btn-outline-danger" id="confirmBtn">确定</button>
+                    <button type="button" class="btn btn-primary" id="confirmBtn">确定</button>
                 </div>
             </div>
         </div>
@@ -392,7 +383,7 @@
                 </svg>
                 编辑招募
             </h5>
-            <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
+            <button type="button" class="btn-close" aria-label="关闭" data-bs-dismiss="offcanvas"></button>
         </div>
         <div class="offcanvas-body">
             <div class="form-section">
@@ -555,7 +546,7 @@
                         </div>
                     </div>
                 </div>
-                <button type="submit" class="btn-custom mt-4">
+                <button type="submit" class="btn btn-custom mt-4">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: -3px; margin-right: 4px">
                         <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
                     </svg>
@@ -727,6 +718,29 @@
                         <button class="btn btn-custom btn-sm" id="addClassroomBtn">+ 添加教室</button>
                     </div>
                     <div id="classroomList"></div>
+                    <template id="buildingHeading">
+                        <h4 class="room-heading">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M2 21h20M5 21V5l10-2v18m0-13 5 2v11M9 8h2m-2 4h2m-2 9v-5h2v5"/>
+                            </svg>
+                            <span></span>
+                            <small></small>
+                        </h4>
+                    </template>
+                    <template id="roomCard">
+                        <article class="room-tile">
+                            <div class="room-title"><strong></strong><span class="room-state"></span></div>
+                            <div class="room-facts">
+                                <span class="room-seats"></span>
+                                <span class="room-capacity"></span>
+                            </div>
+                            <div class="room-actions">
+                                <button type="button" class="btn classroom-edit">编辑</button>
+                                <button type="button" class="btn classroom-toggle"></button>
+                                <button type="button" class="btn classroom-delete">删除</button>
+                            </div>
+                        </article>
+                    </template>
                 </div>
             </div>
         </div>
@@ -815,7 +829,7 @@
                 <div id="toolBackupPage" class="tool-detail d-none">
                     <div class="tool-page-header">
                         <h3>数据备份</h3>
-                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具页</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
                     <div class="tool-card">
                         <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
@@ -834,7 +848,7 @@
                 <div id="toolInvigilatorPage" class="tool-detail d-none">
                     <div class="tool-page-header">
                         <h3>监考员分配</h3>
-                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具页</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
                     <div class="tool-card">
                         <div class="invigilator-workspace">
@@ -904,7 +918,7 @@
                                     <div class="d-flex flex-wrap gap-2">
                                         <button type="button" class="btn btn-outline-primary btn-sm" id="invigilatorExportFinal">导出最终表</button>
                                         <button type="button" class="btn btn-outline-secondary btn-sm" id="invigilatorResetInitial">恢复初稿</button>
-                                        <button type="button" class="btn btn-outline-secondary btn-sm" id="invigilatorClearResult">清空结果</button>
+                                        <button type="button" class="btn btn-outline-danger btn-sm" id="invigilatorClearResult">清空结果</button>
                                     </div>
                                 </div>
                             </div>
@@ -928,13 +942,13 @@
                 <div id="toolSeatLabelsPage" class="tool-detail d-none">
                     <div class="tool-page-header">
                         <h3>考场桌贴生成</h3>
-                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具页</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
                     <div class="tool-card">
                         <form id="toolSeatLabelsForm" data-download-name="考场桌贴.pdf">
                             <div class="mb-3">
                                 <label class="form-label">内容类型</label>
-                                <div class="btn-group tool-mode-group w-100" role="group">
+                                <div class="tool-mode-group w-100" role="group">
                                     <input type="radio" class="btn-check" name="content_mode" id="seatContentNumbers" value="numbers" checked>
                                     <label class="btn btn-outline-primary" for="seatContentNumbers">
                                         <strong>仅座位编号</strong><br><span class="small text-muted">不上传名单，只生成 1-01 这类编号</span>
@@ -947,7 +961,7 @@
                             </div>
                             <div class="mb-3">
                                 <label class="form-label">生成模式</label>
-                                <div class="btn-group tool-mode-group w-100" role="group">
+                                <div class="tool-mode-group w-100" role="group">
                                     <input type="radio" class="btn-check" name="layout_mode" id="seatLayoutStack" value="stack_cut" checked>
                                     <label class="btn btn-outline-primary" for="seatLayoutStack">
                                         <strong>裁切成叠模式</strong><br><span class="small text-muted">连续排版，裁切后按列收叠，使用最少页数</span>
@@ -971,7 +985,7 @@
                             </fieldset>
                             <div class="mb-3">
                                 <label class="form-label">边框</label>
-                                <div class="btn-group tool-mode-group w-100" role="group">
+                                <div class="tool-mode-group w-100" role="group">
                                     <input type="radio" class="btn-check" name="border_mode" id="seatBorderPrint" value="print" checked>
                                     <label class="btn btn-outline-primary" for="seatBorderPrint">
                                         <strong>打印黑框</strong><br><span class="small text-muted">保持当前黑色边框版式</span>
@@ -1045,7 +1059,7 @@
                 <div id="toolCetPage" class="tool-detail d-none">
                     <div class="tool-page-header">
                         <h3>四六级通过率统计</h3>
-                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具页</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
                     <div class="tool-card">
                         <form id="cetPassRateForm">
@@ -1074,11 +1088,11 @@
                                 </div>
                             </div>
                             <div class="mt-3">
-                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-2">
                                     <label class="form-label mb-0">排除专业</label>
-                                    <div class="btn-group btn-group-sm">
-                                        <button type="button" class="btn btn-outline-secondary" id="passRateDefaultExcludeBtn">勾选默认排除专业</button>
-                                        <button type="button" class="btn btn-outline-secondary" id="passRateClearExcludeBtn">清空</button>
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="passRateDefaultExcludeBtn">勾选默认排除专业</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="passRateClearExcludeBtn">清空</button>
                                     </div>
                                 </div>
                                 <div id="passRateMajorList" class="border rounded p-3">
@@ -1098,7 +1112,7 @@
                 <div id="toolCetSingleExamPage" class="tool-detail d-none">
                     <div class="tool-page-header">
                         <h3>单次考试通过率统计</h3>
-                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具页</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
                     <div class="tool-card">
                         <form id="cetSingleExamForm">
@@ -1125,7 +1139,7 @@
                 <div id="toolMergePage" class="tool-detail d-none">
                     <div class="tool-page-header">
                         <h3>工作簿中多表合并</h3>
-                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具页</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
                     <div class="tool-card">
                         <form id="toolMergeForm" data-download-name="工作簿多表合并结果.xlsx">
@@ -1142,7 +1156,7 @@
                 <div id="toolStaffRosterPage" class="tool-detail d-none">
                     <div class="tool-page-header">
                         <h3>教职工信息表清洗</h3>
-                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具页</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
                     <div class="tool-card">
                         <form id="toolStaffRosterForm" data-download-name="教职工信息表清洗结果.xlsx">
@@ -1159,7 +1173,7 @@
                 <div id="toolCetScoresPage" class="tool-detail d-none">
                     <div class="tool-page-header">
                         <h3>四六级成绩数据管理</h3>
-                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具页</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
                     <div class="tool-card mb-3">
                         <div class="row row-cols-2 row-cols-md-4 g-3 mb-3" id="cetTotals"></div>
@@ -1286,7 +1300,7 @@
                 <div id="toolGraduatesPage" class="tool-detail d-none">
                     <div class="tool-page-header">
                         <h3>毕业生数据管理</h3>
-                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具页</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
                     <div class="tool-card mb-3">
                         <div id="gradTotals" class="row row-cols-2 row-cols-md-4 g-3 mb-3"></div>
@@ -1362,7 +1376,7 @@
                 <div id="toolStudentScorePage" class="tool-detail d-none">
                     <div class="tool-page-header">
                         <h3>四六级成绩查询</h3>
-                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具页</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm tool-back">返回工具箱</button>
                     </div>
                     <div class="tool-card">
                         <form id="studentScoreQueryForm" class="row g-3 align-items-end">
@@ -1387,37 +1401,37 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title" id="classroomModalTitle">添加教室</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" aria-label="关闭" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
                     <form id="classroomForm">
                         <input type="hidden" id="editClassroomId">
                         <div class="mb-3">
-                            <label class="form-label">教学楼</label>
+                            <label for="formBuildingId" class="form-label">教学楼</label>
                             <select id="formBuildingId" class="form-select" required>
                                 <option value="">选择教学楼</option>
                             </select>
                         </div>
                         <div class="mb-3">
-                            <label class="form-label">教室名称</label>
+                            <label for="formClassName" class="form-label">教室名称</label>
                             <input type="text" id="formClassName" class="form-control" required placeholder="如 B101">
                         </div>
                         <div class="mb-3">
                             <div class="form-check">
                                 <input type="checkbox" class="form-check-input" id="formFixedSeats">
-                                <label class="form-check-label">固定桌椅（好布置，可多分）</label>
+                                <label for="formFixedSeats" class="form-check-label">固定桌椅（好布置，可多分）</label>
                             </div>
                         </div>
                         <div class="mb-3">
                             <div class="form-check">
                                 <input type="checkbox" class="form-check-input" id="formCanDouble">
-                                <label class="form-check-label">具备双考场条件（大教室）</label>
+                                <label for="formCanDouble" class="form-check-label">具备双考场条件（大教室）</label>
                             </div>
                         </div>
                         <div class="mb-3" id="formEnabledGroup">
                             <div class="form-check">
                                 <input type="checkbox" class="form-check-input" id="formEnabled" checked>
-                                <label class="form-check-label">启用为可用考场</label>
+                                <label for="formEnabled" class="form-check-label">启用为可用考场</label>
                             </div>
                         </div>
                     </form>
@@ -1463,11 +1477,12 @@
             bootstrap.Toast.getOrCreateInstance(toastEl).show();
         }
 
-        function showConfirm(title, message) {
+        function showConfirm(title, message, destructive = false) {
             return new Promise((resolve) => {
                 document.getElementById('confirmTitle').textContent = title;
                 document.getElementById('confirmMessage').textContent = message;
                 const btn = document.getElementById('confirmBtn');
+                btn.className = destructive ? 'btn btn-danger' : 'btn btn-primary';
                 const modalEl = document.getElementById('confirmModal');
                 const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
                 btn.onclick = () => {
@@ -1996,7 +2011,7 @@
 
 
         async function toggleRecruit(id,name,action) {
-            const confirmed = await showConfirm("确认操作", `确定${action}「${name}」的报名入口？`);
+            const confirmed = await showConfirm("确认操作", `确定${action}「${name}」的报名入口？`, action === "关闭");
             if (!confirmed) return;
             try {
                 const res = await fetch(`/api/recruit/${id}/toggle`, {
@@ -2014,7 +2029,7 @@
 
         async function deleteRecruit(id, examName, registered) {
             const msg = `确定删除「${examName}」吗？\n${registered > 0 ? `已有 ${registered} 人报名，请改用归档。` : "暂无报名记录，可安全删除。"}`;
-            const confirmed = await showConfirm("确认删除", msg);
+            const confirmed = await showConfirm("确认删除", msg, true);
             if (!confirmed) return;
             try {
                 const res = await fetch(`/api/recruit/${id}`, {
@@ -2053,7 +2068,8 @@
                 if (!confirmed) return;
             }
 
-            const submitBtn = e.target.querySelector('button');
+            const submitBtn = e.target.querySelector('button[type="submit"]');
+            const originalContent = [...submitBtn.childNodes];
             submitBtn.disabled = true;
             submitBtn.textContent = "发布中...";
             const finish = window.auroraBusy?.("正在发布招募");
@@ -2101,7 +2117,7 @@
             } finally {
                 submitBtn.disabled = false;
                 finish?.();
-                submitBtn.textContent = "发布招募";
+                submitBtn.replaceChildren(...originalContent);
             }
         });
 
@@ -2157,113 +2173,83 @@
             }
         }
 
+        function makeRoomTile(room) {
+            const tile = document.getElementById('roomCard').content.firstElementChild.cloneNode(true);
+            const enabled = room.is_enabled !== false;
+            tile.classList.toggle('is-disabled', !enabled);
+            tile.setAttribute('aria-label', room.name);
+            tile.querySelector('strong').textContent = room.name;
+            tile.querySelector('.room-state').textContent = enabled ? '已启用' : '已禁用';
+            tile.querySelector('.room-seats').textContent = room.is_fixed_seats ? '固定桌椅' : '活动桌椅';
+            const capacity = tile.querySelector('.room-capacity');
+            capacity.textContent = room.can_double_exam ? '可双考场' : '仅单考场';
+            capacity.classList.toggle('is-double', room.can_double_exam);
+
+            tile.querySelector('.classroom-toggle').textContent = enabled ? '禁用' : '启用';
+            for (const button of tile.querySelectorAll('button')) {
+                Object.assign(button.dataset, {id:room.id, name:room.name, enabled});
+                button.setAttribute('aria-label', button.textContent + '教室 ' + room.name);
+            }
+            Object.assign(tile.querySelector('.classroom-edit').dataset, {
+                buildingId:room.building_id, fixed:room.is_fixed_seats, double:room.can_double_exam
+            });
+            return tile;
+        }
+
+        function renderClassrooms(container, list) {
+            container.replaceChildren();
+            if (!list.length) {
+                const empty = document.createElement('p');
+                empty.className = 'room-empty';
+                empty.textContent = '暂无教室，请先导入或添加教室';
+                container.append(empty);
+                return;
+            }
+            const buildings = new Map();
+            for (const room of list) {
+                if (!buildings.has(room.building_id)) {
+                    buildings.set(room.building_id, {name:room.building_name, zones:new Map(), count:0, enabled:0});
+                }
+                const building = buildings.get(room.building_id);
+                const zone = room.zone || '无分区';
+                if (!building.zones.has(zone)) building.zones.set(zone, []);
+                building.zones.get(zone).push(room);
+                building.count++;
+                if (room.is_enabled !== false) building.enabled++;
+            }
+            for (const building of buildings.values()) {
+                const section = document.createElement('section');
+                section.className = 'room-building';
+                const heading = document.getElementById('buildingHeading').content.firstElementChild.cloneNode(true);
+                const single = building.zones.size === 1;
+                const firstZone = building.zones.keys().next().value;
+                const title = building.name || (single && firstZone !== '无分区' ? firstZone : '未指定教学楼');
+                heading.querySelector('span').textContent = title;
+                heading.querySelector('small').textContent = `共 ${building.count} 间 · 已启用 ${building.enabled} 间`;
+                section.append(heading);
+                for (const [zone, rooms] of building.zones) {
+                    if (!single || (zone !== title && zone !== '无分区')) {
+                        const label = document.createElement('h5');
+                        label.className = 'room-zone';
+                        label.textContent = zone;
+                        section.append(label);
+                    }
+                    const grid = document.createElement('div');
+                    grid.className = 'room-grid';
+                    for (const room of rooms) grid.append(makeRoomTile(room));
+                    section.append(grid);
+                }
+                container.append(section);
+            }
+        }
+
         async function loadClassroomList() {
             try {
                 const res = await fetch('/api/classrooms?include_disabled=true');
-                const list = await res.json();
+                if (!res.ok) throw new Error('加载教室列表失败');
                 const container = document.getElementById('classroomList');
-                if (list.length === 0) {
-                    container.innerHTML = '<div class="text-muted text-center py-4">暂无教室数据，请先导入或添加教室</div>';
-                    return;
-                }
+                renderClassrooms(container, await res.json());
 
-                const groups = {};
-                list.forEach(c => {
-                    const key = c.building_name;
-                    if (!groups[key]) groups[key] = { building_name: key, building_id: c.building_id, zones: {} };
-                    const zone = c.zone || '无分区';
-                    if (!groups[key].zones[zone]) groups[key].zones[zone] = [];
-                    groups[key].zones[zone].push(c);
-                });
-
-                container.innerHTML = '';
-                for (const [bname, building] of Object.entries(groups)) {
-                    const buildingDiv = document.createElement('div');
-                    buildingDiv.className = 'mb-4';
-
-                    const title = document.createElement('h5');
-                    title.className = 'mb-2';
-                    title.textContent = '🏫 ' + bname;
-                    buildingDiv.appendChild(title);
-
-                    for (const [zone, classrooms] of Object.entries(building.zones)) {
-                        const zoneDiv = document.createElement('div');
-                        zoneDiv.className = 'ms-3 mb-2';
-
-                        const zoneLabel = document.createElement('span');
-                        zoneLabel.className = 'text-muted small';
-                        zoneLabel.textContent = zone;
-                        zoneDiv.appendChild(zoneLabel);
-
-                        const flexContainer = document.createElement('div');
-                        flexContainer.className = 'd-flex flex-wrap gap-2 mt-1';
-
-                        classrooms.forEach(c => {
-                            const card = document.createElement('div');
-                            card.className = 'border rounded p-2';
-                            const isDisabled = c.is_enabled === false;
-                            card.style.cssText = 'min-width:120px;background:' + (isDisabled ? '#eee' : '#f8f9fa') + ';opacity:' + (isDisabled ? '0.6' : '1');
-
-                            const nameEl = document.createElement('div');
-                            const strong = document.createElement('strong');
-                            strong.textContent = c.name + (isDisabled ? ' (已禁用)' : '');
-                            nameEl.appendChild(strong);
-                            card.appendChild(nameEl);
-
-                            const typeEl = document.createElement('div');
-                            typeEl.className = 'small text-muted';
-                            typeEl.textContent = (c.is_fixed_seats ? '🪑 固定' : '📦 活动');
-                            card.appendChild(typeEl);
-
-                            const doubleEl = document.createElement('div');
-                            doubleEl.className = 'small text-muted';
-                            doubleEl.textContent = c.can_double_exam ? '可双考场' : '仅单考场';
-                            card.appendChild(doubleEl);
-
-                            const actions = document.createElement('div');
-                            actions.className = 'mt-1';
-
-                            const toggleLink = document.createElement('a');
-                            toggleLink.href = '#';
-                            toggleLink.className = 'small me-2 classroom-toggle';
-                            toggleLink.textContent = isDisabled ? '启用' : '禁用';
-                            toggleLink.dataset.id = c.id;
-                            toggleLink.dataset.name = c.name;
-                            toggleLink.dataset.enabled = c.is_enabled;
-                            actions.appendChild(toggleLink);
-
-                            const editLink = document.createElement('a');
-                            editLink.href = '#';
-                            editLink.className = 'small me-2 classroom-edit';
-                            editLink.textContent = '编辑';
-                            editLink.dataset.id = c.id;
-                            editLink.dataset.buildingId = c.building_id;
-                            editLink.dataset.name = c.name;
-                            editLink.dataset.fixed = c.is_fixed_seats;
-                            editLink.dataset.double = c.can_double_exam;
-                            editLink.dataset.enabled = c.is_enabled;
-                            actions.appendChild(editLink);
-
-                            const delLink = document.createElement('a');
-                            delLink.href = '#';
-                            delLink.className = 'small text-danger classroom-delete';
-                            delLink.textContent = '删除';
-                            delLink.dataset.id = c.id;
-                            delLink.dataset.name = c.name;
-                            actions.appendChild(delLink);
-
-                            card.appendChild(actions);
-                            flexContainer.appendChild(card);
-                        });
-
-                        zoneDiv.appendChild(flexContainer);
-                        buildingDiv.appendChild(zoneDiv);
-                    }
-
-                    container.appendChild(buildingDiv);
-                }
-
-                // 绑定事件（使用事件委托）
                 container.querySelectorAll('.classroom-edit').forEach(el => {
                     el.addEventListener('click', function(e) {
                         e.preventDefault();
@@ -2283,7 +2269,7 @@
                     el.addEventListener('click', async function(e) {
                         e.preventDefault();
                         const action = this.dataset.enabled === 'true' ? '禁用' : '启用';
-                        if (!await showConfirm('确认操作', `确定${action}教室「${this.dataset.name}」吗？`)) return;
+                        if (!await showConfirm('确认操作', `确定${action}教室「${this.dataset.name}」吗？`, action === "禁用")) return;
                         try {
                             const res = await fetch(`/api/classrooms/${this.dataset.id}/toggle-enabled`, {
                                 method: 'PUT',
@@ -2301,7 +2287,7 @@
                 container.querySelectorAll('.classroom-delete').forEach(el => {
                     el.addEventListener('click', async function(e) {
                         e.preventDefault();
-                        if (!await showConfirm('确认删除', `确定删除教室「${this.dataset.name}」吗？`)) return;
+                        if (!await showConfirm('确认删除', `确定删除教室「${this.dataset.name}」吗？`, true)) return;
                         try {
                             const res = await fetch(`/api/classrooms/${this.dataset.id}`, {
                                 method: 'DELETE',
@@ -2666,6 +2652,8 @@
         });
 
         document.querySelectorAll('.tool-tile').forEach(tile => {
+            const title = document.getElementById(tile.dataset.toolTarget)?.querySelector('.tool-page-header h3');
+            if (title) title.prepend(tile.querySelector('.tool-icon').cloneNode(true));
             tile.addEventListener('click', () => showToolDetail(tile.dataset.toolTarget));
         });
 
@@ -3846,6 +3834,13 @@ let publishSelections = {};   // { classroom_id: 'single'|'double' }
 let editSelections = {};      // same structure for edit mode
 
 // 发布表单 - 加载考场树
+function syncZoneChoice(zone, rooms) {
+    const total = rooms.childElementCount;
+    const selected = rooms.querySelectorAll('input:checked').length;
+    zone.checked = total > 0 && selected === total;
+    zone.indeterminate = selected > 0 && selected < total;
+}
+
 async function loadPublishClassroomTree() {
     try {
         const res = await fetch('/api/classrooms');
@@ -3922,8 +3917,8 @@ async function loadPublishClassroomTree() {
                 zDiv.className = 'mb-2';
 
                 // Zone checkbox row
-                const zCheckDiv = document.createElement('div');
-                zCheckDiv.className = 'mb-1';
+                const zCheckDiv = document.createElement('label');
+                zCheckDiv.className = 'zone-choice mb-1';
                 const zCb = document.createElement('input');
                 zCb.type = 'checkbox';
                 zCb.className = 'form-check-input me-1 zone-checkbox-publish';
@@ -3936,15 +3931,14 @@ async function loadPublishClassroomTree() {
                 // Classroom rows
                 const classDiv = document.createElement('div');
                 classDiv.className = 'ms-3';
-                classDiv.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px';
+                classDiv.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:8px';
 
                 classrooms.forEach(c => {
                     const card = document.createElement('div');
-                    card.className = 'border rounded p-2 text-center';
-                    card.style.cssText = 'background:#f8f9fa';
+                    card.className = 'room-choice';
 
-                    const checkRow = document.createElement('div');
-                    checkRow.className = 'form-check mb-1 justify-content-center';
+                    const checkRow = document.createElement('label');
+                    checkRow.className = 'room-choice-name';
 
                     const cb = document.createElement('input');
                     cb.type = 'checkbox';
@@ -3952,9 +3946,8 @@ async function loadPublishClassroomTree() {
                     cb.value = c.id;
                     cb.dataset.canDouble = c.can_double_exam;
 
-                    const label = document.createElement('label');
-                    label.className = 'form-check-label small';
-                    label.textContent = c.name + (c.is_fixed_seats ? ' 🪑' : '');
+                    const label = document.createElement('span');
+                    label.textContent = c.name + (c.is_fixed_seats ? ' · 固定桌椅' : '');
 
                     checkRow.appendChild(cb);
                     checkRow.appendChild(label);
@@ -3962,7 +3955,7 @@ async function loadPublishClassroomTree() {
 
                     const ms = document.createElement('select');
                     ms.className = 'form-select form-select-sm';
-                    ms.style.width = '100%';
+                    ms.setAttribute('aria-label', c.name + ' 考场模式');
                     ms.disabled = true;
                     ms.innerHTML = '<option value="single">单考场</option><option value="double">' + (c.can_double_exam ? '双考场' : '双考场(不可用)') + '</option>';
                     ms.value = c.can_double_exam ? 'double' : 'single';
@@ -3989,18 +3982,7 @@ async function loadPublishClassroomTree() {
                         }
                         updatePublishCount();
                         // Update zone checkbox state
-                        const zoneContainer = this.closest('.mb-2');
-                        const zoneCb = zoneContainer.querySelector('.zone-checkbox-publish');
-                        if (zoneCb) {
-                            const allInZone = zoneContainer.querySelectorAll('.classroom-checkbox-publish');
-                            const checked = Array.from(allInZone).filter(s => s.checked);
-                            if (checked.length === 0) {
-                                zoneCb.checked = false;
-                            } else if (checked.length === allInZone.length) {
-                                zoneCb.checked = true;
-                            }
-                            // else leave as-is (checked or unchecked based on prior action)
-                        }
+                        syncZoneChoice(zCb, classDiv);
                     });
 
                     // Mode dropdown change
@@ -4012,13 +3994,14 @@ async function loadPublishClassroomTree() {
                     });
                 });
 
+                syncZoneChoice(zCb, classDiv);
                 zDiv.appendChild(classDiv);
 
                 // Zone checkbox: select/deselect all in zone
                 zCb.addEventListener('change', function() {
                     const childCbs = this.closest('.mb-2').querySelectorAll('.classroom-checkbox-publish');
                     childCbs.forEach(childCb => {
-                        const select = childCb.closest('.border.rounded').querySelector('select');
+                        const select = childCb.closest('.room-choice').querySelector('select');
                         if (this.checked) {
                             childCb.checked = true;
                             select.disabled = false;
@@ -4107,8 +4090,8 @@ async function loadEditClassroomTree() {
                 const zDiv = document.createElement('div');
                 zDiv.className = 'ms-3 mb-2';
 
-                const zCheckDiv = document.createElement('div');
-                zCheckDiv.className = 'mb-1';
+                const zCheckDiv = document.createElement('label');
+                zCheckDiv.className = 'zone-choice mb-1';
                 const zCb = document.createElement('input');
                 zCb.type = 'checkbox';
                 zCb.className = 'form-check-input me-1 zone-checkbox-edit';
@@ -4120,15 +4103,14 @@ async function loadEditClassroomTree() {
 
                 const classDiv = document.createElement('div');
                 classDiv.className = 'ms-3';
-                classDiv.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px';
+                classDiv.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:8px';
 
                 classrooms.forEach(c => {
                     const card = document.createElement('div');
-                    card.className = 'border rounded p-2 text-center';
-                    card.style.cssText = 'background:#f8f9fa';
+                    card.className = 'room-choice';
 
-                    const checkRow = document.createElement('div');
-                    checkRow.className = 'form-check mb-1 justify-content-center';
+                    const checkRow = document.createElement('label');
+                    checkRow.className = 'room-choice-name';
 
                     const cb = document.createElement('input');
                     cb.type = 'checkbox';
@@ -4136,9 +4118,8 @@ async function loadEditClassroomTree() {
                     cb.value = c.id;
                     cb.dataset.canDouble = c.can_double_exam;
 
-                    const label = document.createElement('label');
-                    label.className = 'form-check-label small';
-                    label.textContent = c.name + (c.is_fixed_seats ? ' 🪑' : '');
+                    const label = document.createElement('span');
+                    label.textContent = c.name + (c.is_fixed_seats ? ' · 固定桌椅' : '');
 
                     checkRow.appendChild(cb);
                     checkRow.appendChild(label);
@@ -4146,7 +4127,7 @@ async function loadEditClassroomTree() {
 
                     const ms = document.createElement('select');
                     ms.className = 'form-select form-select-sm';
-                    ms.style.width = '100%';
+                    ms.setAttribute('aria-label', c.name + ' 考场模式');
                     ms.disabled = true;
                     ms.innerHTML = `<option value="single">单考场</option><option value="double">${c.can_double_exam ? '双考场' : '双考场(不可用)'}</option>`;
                     ms.value = c.can_double_exam ? 'double' : 'single';
@@ -4170,17 +4151,7 @@ async function loadEditClassroomTree() {
                             delete editSelections[c.id];
                         }
                         updateEditCount();
-                        const zoneContainer = this.closest('.mb-2');
-                        const zoneCb = zoneContainer.querySelector('.zone-checkbox-edit');
-                        if (zoneCb) {
-                            const allInZone = zoneContainer.querySelectorAll('.classroom-checkbox-edit');
-                            const checked = Array.from(allInZone).filter(s => s.checked);
-                            if (checked.length === 0) {
-                                zoneCb.checked = false;
-                            } else if (checked.length === allInZone.length) {
-                                zoneCb.checked = true;
-                            }
-                        }
+                        syncZoneChoice(zCb, classDiv);
                     });
 
                     ms.addEventListener('change', function() {
@@ -4191,12 +4162,13 @@ async function loadEditClassroomTree() {
                     });
                 });
 
+                syncZoneChoice(zCb, classDiv);
                 zDiv.appendChild(classDiv);
 
                 zCb.addEventListener('change', function() {
                     const childCbs = this.closest('.mb-2').querySelectorAll('.classroom-checkbox-edit');
                     childCbs.forEach(childCb => {
-                        const select = childCb.closest('.border.rounded').querySelector('select');
+                        const select = childCb.closest('.room-choice').querySelector('select');
                         if (this.checked) {
                             childCb.checked = true;
                             select.disabled = false;
@@ -4243,8 +4215,8 @@ function getCsrf() {
 
 
     </script>
-    <script src="/static/recruit.js?v=4"></script>
-    <script src="/static/planner.js?v=4"></script>
+    <script src="/static/recruit.js?v=8"></script>
+    <script src="/static/planner.js?v=8"></script>
     <script src="/static/tutorial.js?v=4"></script>
     <script src="/static/cet-management.js?v=1"></script>
     <script src="/static/graduates.js?v=1"></script>

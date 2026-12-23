@@ -37,6 +37,21 @@ def smoke(client):
         # The floating lens should never obscure the workspace by default.
         page.locator('.aur-ball').wait_for()
         assert not page.locator('#addRecruitForm').is_visible()
+        more = page.locator('.exam-more').first
+        more.click()
+        menu = page.locator('#exam-actions')
+        assert menu.is_visible()
+        assert '更多' not in menu.inner_text()
+        assert menu.get_by_role('menuitem', name='操作记录').count() == 1
+        page.keyboard.press('ArrowDown')
+        assert page.evaluate('document.activeElement.textContent') == '编辑'
+        page.keyboard.press('Escape')
+        assert not menu.is_visible()
+        assert more.evaluate('el => el === document.activeElement')
+        more.click()
+        menu.get_by_role('menuitem', name='操作记录').click()
+        page.locator('#workspace[open]').wait_for()
+        click('← 返回')
         click('名单')
         page.get_by_text('王五', exact=True).first.wait_for()
         assert page.locator('#workspace .aur-ball').is_hidden()
@@ -71,6 +86,9 @@ def smoke(client):
         page.locator('#workspace header button:disabled').wait_for(state='detached')
         click('← 返回')
         page.locator('#training-tab').click()
+        # Once the pill settles, only the real, unscaled tab label should be visible.
+        page.locator('#adminTabs .aur-indicator canvas').wait_for(state='hidden')
+        assert page.locator('#training-tab.active').is_visible()
         click('上传 MP4')
         page.locator('#entry input[type=file]').set_input_files(sample)
         page.wait_for_function("document.querySelector('#entry [name=duration]').value === '6'")
@@ -84,6 +102,15 @@ def smoke(client):
         assert player.evaluate('v=>v.playbackRate') == 1.5
         click('用当前时间出题')
         assert page.locator('#trainingQuestionTrigger').input_value()
+        page.locator('#classroom-tab').click()
+        room = page.locator('.room-tile').first
+        room.wait_for()
+        assert room.locator('.room-state').inner_text() == '已启用'
+        room.locator('.classroom-edit').click()
+        page.locator('#classroomModal.show').wait_for()
+        assert page.locator('#formClassName').input_value() == room.locator('strong').inner_text()
+        page.locator('#classroomModal .btn-close').click()
+        page.locator('#classroomModal').wait_for(state='hidden')
         check_aurora(page, origin)
         assert not errors, errors
         browser.close()
@@ -114,6 +141,10 @@ def check_aurora(page, origin):
         page.goto(origin + path)
         page.locator('.aur-toggle').wait_for()
         assert ball.is_hidden()
+        if path == '/student':
+            for choice in ('studentFemale', 'studentMale', 'experienced', 'newStudent'):
+                page.locator(f'label[for="{choice}"]').click()
+                assert page.locator('#' + choice).is_checked()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.locator('.aur-toggle').click()
     page.wait_for_timeout(400)

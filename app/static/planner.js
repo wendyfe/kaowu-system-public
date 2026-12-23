@@ -188,7 +188,7 @@ async function openPlanner(exam) {
             drop(card,g);
             card.append(btn(title,()=>{active=i;render();},active===i?'primary':'light'),
                 btn(g.locked?'解锁':'锁定',()=>edit(()=>g.locked=!g.locked),'light'),
-                btn('删除',()=>{if(!g.locked&&confirm('解散该组并释放成员和教室？'))edit(()=>groups.splice(i,1));},'light'),
+                btn('删除',()=>{if(!g.locked&&confirm('解散该组并释放成员和教室？'))edit(()=>groups.splice(i,1));},'outline-danger'),
                 ' '+g.member_ids.length+' 人 · '+weight(g)+' 考场');
             g.member_ids.forEach(id=>{
                 const r=person(id);
@@ -197,7 +197,7 @@ async function openPlanner(exam) {
             });
             list.forEach(r=>{
                 const b=btn(r.name+(r.exam_count===2?' ×2':'')+' ×',()=>assign('classroom_rc_ids',r.rc_id));
-                b.className='kwroom';b.title='移回待分配区';card.append(b);
+                b.className='btn btn-sm btn-outline-primary kwroom';b.title='移回待分配区';card.append(b);
             });
             grid.append(card);
         });

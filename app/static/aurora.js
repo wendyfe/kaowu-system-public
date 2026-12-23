@@ -133,7 +133,7 @@
             update() {
                 source.setAttribute('width', radius * 2);
                 source.setAttribute('height', radius * 2);
-                displacement.setAttribute('scale', radius * 2 * settings.refraction / 100);
+                displacement.setAttribute('scale', radius * .64 * settings.refraction / 100);
             },
             remove() {
                 root.remove();
@@ -187,16 +187,16 @@
          vec2 N=v/max(length(v),.0001);
          float u=clamp(d/r,0.,1.);
          float edge=pow(1.-u,3.);
-         float bend=1.-sqrt(max(0.,1.-pow(1.-u,2.)));
-         vec2 ray=(N*r*bend*.88+local*(mode == 2. ? .28 : .08)*(1.-edge))*amount;
+         // Keep the reading area uniformly magnified. Confine curvature
+         // to the rim and use the full red/green range for finer offsets.
+         vec2 offset = local * (.235 + .032 * smoothstep(.74, 1., 1.-u));
          if(mode == 3.) {
-             // Keep a magnifying centre but avoid folding text at the rim.
-             vec2 offset = local * (.28 + .19 * (1.-u)*(1.-u));
-             color = vec4(.5-offset/(2.*r), .5, 1.);
+             color = vec4(.5-offset/(.64*r), .5, 1.);
              return;
          }
-         vec2 at=box.xy+local-ray;
-         vec2 rgb=N*edge*amount*min(4.,r*.08);
+         vec2 ray = mode == 2. ? offset : local*.06 + N*r*.1*edge;
+         vec2 at=box.xy+local-ray*amount;
+         vec2 rgb=N*smoothstep(.9,1.,1.-u)*amount*.45;
          vec3 col=vec3(readAt(at-rgb).r,readAt(at).g,readAt(at+rgb).b);
          vec2 L=normalize(mouse-box.xy+vec2(.1));
          float nd=dot(N,L);
@@ -228,17 +228,16 @@
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
         const texture = document.createElement('canvas');
         const ctx = texture.getContext('2d');
-        const scale = clamp(devicePixelRatio, 1.5, 2);
+        const scale = clamp(devicePixelRatio, 2, 3);
         // Fixed backing buffers avoid reallocating the GPU on every tab change.
         surface.width = texture.width = Math.ceil(220 * scale);
         surface.height = texture.height = Math.ceil(160 * scale);
         if (/Chrome\//.test(navigator.userAgent) && CSS.supports('backdrop-filter','url(#aur-refraction)')) {
-            // Render a square, normalised map. 128 is independent of screen DPR.
-            const side = 128;
+            const side = Math.ceil(128 * scale);
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
             gl.viewport(0, 0, surface.width, surface.height);
             gl.uniform2f(uniforms.size, surface.width, surface.height);
-            gl.uniform4f(uniforms.box, 64, 64, 64, 64);
+            gl.uniform4f(uniforms.box, side/2, side/2, side/2, side/2);
             gl.uniform1f(uniforms.mode, 3);
             gl.drawArrays(gl.TRIANGLES, 0, 3);
             const field = document.createElement('canvas');
@@ -420,12 +419,13 @@
             if (!ball.hidden && ball.getClientRects().length && (!navUntil || drag || !ball.firstChild)) {
                 glPaint(ball, cx-radius, cy-radius, radius*2, radius*2);
             }
-            if (tabs && !workspace?.open && (navUntil || !indicator.firstChild)) {
-                const b = indicator.getBoundingClientRect();
-                glPaint(indicator, b.x, b.y, b.width, b.height);
-                if (now < navUntil) repaint();
-                else {
-                    navUntil = 0;
+            if (navUntil) {
+                if (now < navUntil && !workspace?.open && !reduced.matches) {
+                    const b = indicator.getBoundingClientRect();
+                    glPaint(indicator, b.x, b.y, b.width, b.height);
+                    repaint();
+                } else {
+                    settleTab();
                     repaint();
                 }
             }
@@ -435,7 +435,12 @@
             if (slowFrames >= 8) fallback();
         } catch { fallback(); }
     }
-    function setTab() {
+    function settleTab() {
+        // Restore the CSS pill behind the original DOM label once motion ends.
+        navUntil = 0;
+        indicator.classList.remove('rendered');
+    }
+    function setTab(event) {
         const selected = tabs?.querySelector('.active');
         if (!selected) return;
         const headings = {
@@ -458,7 +463,9 @@
             transform: 'translateX('+selected.offsetLeft+'px)',
             width: selected.offsetWidth+'px', height: selected.offsetHeight+'px'
         });
-        navUntil = workspace?.open ? 0 : performance.now() + (reduced.matches ? 30 : 500);
+        if (event?.type === 'shown.bs.tab' && !workspace?.open && !reduced.matches && glPaint) {
+            navUntil = performance.now() + 430;
+        } else settleTab();
         repaint();
     }
 
@@ -575,7 +582,7 @@
         host.append(ball, toggle, adjust, panel);
         const toasts = document.querySelector('.toast-container');
         if (toasts && workspace) host.append(toasts);
-        if (workspace?.open) navUntil = 0;
+        if (workspace?.open) settleTab();
         else setTab();
         visibility(Boolean(workspace?.open || settings.hidden));
         repaint();
@@ -587,6 +594,28 @@
         tabs.classList.add('enhanced');
         tabs.addEventListener('shown.bs.tab', setTab);
         if (window.ResizeObserver) new ResizeObserver(setTab).observe(tabs);
+    }
+    // Keep the glass behind the text. Tool scripts treat every child as a button.
+    for (const nav of document.querySelectorAll('#tools-panel .nav-pills')) {
+        const buttons = nav.querySelectorAll('.nav-link');
+        function alignPill() {
+            const active = nav.querySelector('.nav-link.active');
+            if (!active?.offsetWidth) return;
+            nav.style.setProperty('--pill-x', active.offsetLeft + 'px');
+            nav.style.setProperty('--pill-y', active.offsetTop + 'px');
+            nav.style.setProperty('--pill-width', active.offsetWidth + 'px');
+            nav.style.setProperty('--pill-height', active.offsetHeight + 'px');
+            nav.classList.add('sliding');
+        }
+        const selection = new MutationObserver(alignPill);
+        const layout = window.ResizeObserver && new ResizeObserver(alignPill);
+        for (const button of buttons) {
+            selection.observe(button, {attributes:true, attributeFilter:['class']});
+            layout?.observe(button);
+        }
+        layout?.observe(nav);
+        if (!layout) window.addEventListener('resize', alignPill);
+        alignPill();
     }
     mount();
     resize();
@@ -606,7 +635,7 @@
     // Native controls keep their existing click handlers and DOM content.
     document.addEventListener('pointerdown', event => {
         if (reduced.matches || !event.isPrimary || event.button !== 0) return;
-        const button = event.target.closest('.btn:not(:disabled),.aur-link,.tool-tile,.kwroom');
+        const button = event.target.closest('.btn:not(:disabled),.aur-link,.tool-tile,.kwroom,.nav-pills .nav-link');
         if (!button) return;
         const bounds = button.getBoundingClientRect();
         button.style.setProperty('--wave-x', (event.clientX-bounds.left)+'px');
@@ -618,17 +647,38 @@
     document.addEventListener('animationend', event => {
         if (event.animationName === 'aur-ripple') event.target.classList.remove('aur-ripple');
     });
-    for (const card of document.querySelectorAll('.page-index .card')) {
-        card.addEventListener('pointermove', event => {
-            if (event.pointerType !== 'mouse' || reduced.matches) return;
+    // Use a single delegated light for static panels and dynamically added cards.
+    // Only entry tiles tilt. Tables, forms and their click targets stay still.
+    const surfaces = '.card,.room-tile,.tool-tile,.tool-card,.aur-search,.modal-content,#entry,#workspace main';
+    let lit, lightFrame;
+    function clearLight() {
+        if (!lit) return;
+        lit.style.removeProperty('--light-x');
+        lit.style.removeProperty('--light-y');
+        if (lit.matches('.page-index .card,.tool-tile')) lit.style.removeProperty('transform');
+        lit = null;
+    }
+    document.addEventListener('pointermove', event => {
+        if (event.pointerType !== 'mouse' || reduced.matches || drag) return;
+        cancelAnimationFrame(lightFrame);
+        lightFrame = requestAnimationFrame(() => {
+            const card = event.target.closest(surfaces);
+            if (lit !== card) clearLight();
+            if (!card || !card.isConnected) return;
             const b = card.getBoundingClientRect();
+            if (!b.width || !b.height) return;
+            lit = card;
             const u = (event.clientX-b.x)/b.width, v = (event.clientY-b.y)/b.height;
-            card.style.transform = 'perspective(1000px) translateY(-4px) rotateX('+(0.5-v)*6+'deg) rotateY('+(u-.5)*7+'deg)';
+            if (card.matches('.page-index .card,.tool-tile')) {
+                card.style.transform = 'perspective(1000px) translateY(-4px) rotateX('+(0.5-v)*6+'deg) rotateY('+(u-.5)*7+'deg)';
+            }
             card.style.setProperty('--light-x', u*100+'%');
             card.style.setProperty('--light-y', v*100+'%');
         });
-        card.addEventListener('pointerleave', () => card.style.removeProperty('transform'));
-    }
+    }, {passive:true});
+    document.addEventListener('pointerleave', clearLight);
+    document.addEventListener('scroll', clearLight, {capture:true, passive:true});
+    reduced.addEventListener?.('change', clearLight);
     // Animate the real values without feeding intermediate counts to screen readers.
     for (const stat of document.querySelectorAll('#training-panel .fs-4[id], #examSummary')) {
         new MutationObserver(() => {

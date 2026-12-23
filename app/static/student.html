@@ -7,8 +7,8 @@
     <title>考务工作人员报名 - 考务报名管理系统</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="/static/style.css?v=3" rel="stylesheet">
-    <link rel="stylesheet" href="/static/aurora.css?v=4">
-    <script defer src="/static/aurora.js?v=4"></script>
+    <link rel="stylesheet" href="/static/aurora.css?v=8">
+    <script defer src="/static/aurora.js?v=8"></script>
 </head>
 
 <body class="page-student">
@@ -72,23 +72,23 @@
                 <div class="mb-3">
                     <label class="form-label d-block">性别</label>
                     <div class="form-check form-check-inline">
-                        <input class="form-check-input" type="radio" name="gender" value="男" required checked>
-                        <label class="form-check-label">男</label>
+                        <input class="form-check-input" type="radio" id="studentMale" name="gender" value="男" required checked>
+                        <label class="form-check-label" for="studentMale">男</label>
                     </div>
                     <div class="form-check form-check-inline">
-                        <input class="form-check-input" type="radio" name="gender" value="女" required>
-                        <label class="form-check-label">女</label>
+                        <input class="form-check-input" type="radio" id="studentFemale" name="gender" value="女" required>
+                        <label class="form-check-label" for="studentFemale">女</label>
                     </div>
                 </div>
                 <div class="mb-4">
                     <label class="form-label d-block">是否有经验</label>
                     <div class="form-check form-check-inline">
-                        <input class="form-check-input" type="radio" name="has_experience" value="true" required>
-                        <label class="form-check-label">有</label>
+                        <input class="form-check-input" type="radio" id="experienced" name="has_experience" value="true" required>
+                        <label class="form-check-label" for="experienced">有</label>
                     </div>
                     <div class="form-check form-check-inline">
-                        <input class="form-check-input" type="radio" name="has_experience" value="false" checked>
-                        <label class="form-check-label">无</label>
+                        <input class="form-check-input" type="radio" id="newStudent" name="has_experience" value="false" checked>
+                        <label class="form-check-label" for="newStudent">无</label>
                     </div>
                 </div>
                 <button type="submit" class="btn btn-custom w-100">提交报名</button>
@@ -141,7 +141,7 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">取消报名验证</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" aria-label="关闭" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
                     <input type="hidden" id="cancelRegId">
@@ -150,7 +150,7 @@
                         <input type="text" id="verifyCode" class="form-control" placeholder="输入收到的6位验证码" required>
                     </div>
                     <button type="button" id="sendCodeBtn" class="btn btn-custom w-100 mb-3">发送验证码到QQ邮箱</button>
-                    <button type="button" id="confirmCancelBtn" class="btn btn-custom w-100">确认取消</button>
+                    <button type="button" id="confirmCancelBtn" class="btn btn-danger w-100">确认取消</button>
                 </div>
             </div>
         </div>
@@ -236,7 +236,7 @@
 
             const examSelect = document.getElementById('examSelect');
             const selectedOpt = examSelect.options[examSelect.selectedIndex];
-            const examName = selectedOpt ? selectedOpt.textContent.split('（')[0] : '';
+            const examName = selectedOpt ? selectedOpt.dataset.examName || '' : '';
             document.getElementById('qqGroupExamName').textContent = `「${examName}」`;
             document.getElementById('qqGroupPanel').hidden = !qqGroup;
             document.getElementById('qqGroupJumpLink').href = qqGroup || '#';
@@ -297,7 +297,15 @@
                 list.forEach(item => {
                     const opt = document.createElement("option");
                     opt.value = item.id;
-                    opt.textContent = `${item.exam_name}（需${item.need_num}人/剩${item.remaining}人，截止：${item.end_time}）`;
+                    opt.dataset.examName = item.exam_name;
+                    const detail = `剩余 ${item.remaining} / ${item.need_num} 人 · 截止 ${item.end_time}`;
+                    if (CSS.supports('appearance: base-select') && CSS.supports('selector(::picker(select))')) {
+                        opt.textContent = item.exam_name;
+                        opt.dataset.detail = detail;
+                        opt.setAttribute('aria-label', item.exam_name + '，' + detail);
+                    } else {
+                        opt.textContent = item.exam_name + '（' + detail + '）';
+                    }
                     select.appendChild(opt);
                 });
 
