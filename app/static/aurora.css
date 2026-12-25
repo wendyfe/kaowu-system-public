@@ -705,7 +705,6 @@ input:is([type=checkbox],[type=radio]):enabled,.form-check-label[for],label:has(
 .training-stats { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:16px }
 .training-stats .card { height:100%; justify-content:flex-start; position:relative; font-variant-numeric:tabular-nums }
 .training-stats .training-rate .card { background:linear-gradient(120deg,#f9faffec,#ebe3ffb8) }
-.training-stats .training-rate .training-track { position:absolute; bottom:10px; inset-inline:16px; height:7px }
 .training-track { display:block; height:8px; background:#5842a31a; border-radius:20px; box-shadow:inset 0 1px 2px #382a640f; overflow:hidden }
 .training-track > span { display:block; width:0; height:100%; border-radius:inherit; background:linear-gradient(90deg,var(--tone,#6241db),var(--shine,#ac73ff)) }
 #trainingCompleted, #trainingTable [data-state=completed] { --tone:var(--done); --shine:#2bbb89; --tint:#cef4e5 }
@@ -716,10 +715,11 @@ input:is([type=checkbox],[type=radio]):enabled,.form-check-label[for],label:has(
 .training-tools { display:grid; grid-template-columns:minmax(190px,1fr) minmax(160px,220px) auto auto; gap:10px }
 .training-tools > * { min-width:0 }
 #trainingTable th,#trainingTable td { white-space:nowrap }
-#trainingTable td { padding-block:12px; font-variant-numeric:tabular-nums }
-#trainingTable small { display:block; color:var(--muted); font-size:12px; margin-top:3px }
-#trainingTable .training-project { max-width:14em; white-space:normal; overflow-wrap:anywhere }
-.training-progress { min-width:172px; width:22% }
+#training-panel #trainingRecruitFilter { width:min(48vw,460px); white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+#trainingTable td { padding-block:9px; font-variant-numeric:tabular-nums }
+.training-progress { min-width:148px; width:21% }
+#trainingTable .training-detail td { background:#ffffff63; color:var(--muted); font-size:13px; white-space:normal }
+.training-detail span { display:inline-block; margin-right:22px }
 .training-meter { display:flex; gap:10px; align-items:center; color:var(--tone); font-size:14px }
 .training-meter .training-track { flex:1 }
 .training-meter strong { min-width:5ch; text-align:right }
@@ -735,13 +735,15 @@ input:is([type=checkbox],[type=radio]):enabled,.form-check-label[for],label:has(
         border-radius:18px; border:var(--edge); margin-bottom:12px; background:#ffffffab;
     }
     #trainingTable td { padding:0; border:0; font-size:14px; white-space:normal; overflow-wrap:anywhere }
-    #trainingTable td:nth-child(2) { text-align:right }
-    #trainingTable td:nth-child(n+3) { grid-column:1/-1; width:auto; min-width:0; max-width:none }
+    #trainingTable td:nth-child(3) { grid-area:1/2; text-align:right }
+    #trainingTable td:nth-child(2),#trainingTable td:nth-child(n+4),#trainingTable .training-detail td { grid-column:1/-1; width:auto; min-width:0; max-width:none }
+    #trainingTable .training-detail { margin-top:-10px }
+    #trainingTable .training-detail span { display:block; margin:0 }
     #trainingTable td[data-label] { font-size:13px }
     #trainingTable td[data-label]::before { content:attr(data-label); color:var(--muted); display:inline-block; width:5em }
-    #trainingTable td[data-label] small { margin-left:5.42em }
 }
 @media (max-width:575px) {
+    #training-panel #trainingRecruitFilter { width:100% }
     .training-tools :is(input,select) { grid-column:1/-1 }
     .training-tools .btn { padding:9px 5px; font-size:13px; white-space:normal }
     #training-panel .training-filter-actions { display:grid!important; grid-template-columns:minmax(0,1fr) auto }

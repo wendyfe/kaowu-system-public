@@ -130,20 +130,28 @@ def smoke(client):
         assert page.locator('#training-tab.active').is_visible()
         page.locator('#trainingTable tbody tr').first.wait_for()
         assert page.locator('#trainingTotal').inner_text() == '2'
-        assert page.locator('#trainingProjectHeading').is_hidden()
-        assert not page.locator('#trainingTable .training-project').count()
+        assert not page.locator('#trainingRecruitFilter option[value=""], .training-stats .training-track').count()
+        assert page.locator('#trainingTable tbody tr').first.locator('td').count() == 8
         assert page.locator('.training-stats .card').evaluate_all(
             'cards=>cards.length===5 && new Set(cards.map(c=>c.offsetHeight)).size===1')
         assert page.locator('.training-meter').first.evaluate('''line=>{
             const [bar,label]=[...line.children].map(el=>el.getBoundingClientRect());
             return bar.right <= label.left && bar.top >= label.top && bar.bottom <= label.bottom;
         }''')
-        page.select_option('#trainingRecruitFilter','')
-        page.locator('#trainingTable .training-project').first.wait_for()
-        assert page.locator('#trainingProjectHeading').is_visible()
-        page.select_option('#trainingRecruitFilter','1')
+        toggle = page.locator('#trainingTable tbody button').first
+        toggle.click()
+        assert '完成时间' in page.locator('.training-detail').inner_text()
+        toggle.click()
+        assert not page.locator('.training-detail').count()
+        page.evaluate("""refreshTrainingRecruitFilter([
+            {id:4,exam_name:'旧场次'},{id:9,exam_name:'无需培训',training_required:false},
+            {id:7,exam_name:'最新场次'}])""")
+        assert page.input_value('#trainingRecruitFilter') == '7'
+        page.evaluate("refreshTrainingRecruitFilter([])")
+        assert page.locator('#trainingRecruitFilter').is_disabled()
+        assert not page.locator('#trainingTable tbody tr').count()
+        page.evaluate("refreshTrainingRecruitFilter(window.latestRecruitList)")
         page.locator('#trainingTable tbody tr').first.wait_for()
-        assert not page.locator('#trainingTable .training-project').count()
         assert not page.locator('#videoAdmin video').count()
         assert page.locator('[aria-controls=fold-questions]').get_attribute('aria-expanded') == 'false'
         page.locator('[aria-controls=fold-progress]').click()

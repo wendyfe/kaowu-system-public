@@ -340,7 +340,7 @@
         }
     </style>
     <link rel="stylesheet" href="/static/recruit.css">
-    <link rel="stylesheet" href="/static/aurora.css?v=15">
+    <link rel="stylesheet" href="/static/aurora.css?v=16">
     <link rel="preload" as="script" href="/static/folds.js?v=14">
     <link rel="stylesheet" href="/static/folds.css?v=14">
     <script defer src="/static/aurora.js?v=14"></script>
@@ -597,7 +597,7 @@
                         <div class="training-filter-actions d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2 mb-3">
                             <h2 class="h5 fw-bold mb-0 me-auto text-nowrap">培训进度总览</h2>
                             <select aria-label="招募项目" id="trainingRecruitFilter" class="form-select form-select-sm">
-                                <option value="">全部招募</option>
+                                <option disabled selected value="">正在加载招募…</option>
                             </select>
                             <button type="button" id="refreshTrainingBtn" class="btn btn-sm btn-outline-primary text-nowrap flex-shrink-0">刷新</button>
                         </div>
@@ -606,7 +606,7 @@
                     <div class="col"><button type="button" class="card p-3 w-100 text-start border training-summary-card" data-training-status-filter="completed"><span class="text-muted small">已完成</span><span class="fs-4 fw-bold" id="trainingCompleted">—</span></button></div>
                     <div class="col"><button type="button" class="card p-3 w-100 text-start border training-summary-card" data-training-status-filter="learning"><span class="text-muted small">学习中</span><span class="fs-4 fw-bold" id="trainingLearning">—</span></button></div>
                     <div class="col"><button type="button" class="card p-3 w-100 text-start border training-summary-card" data-training-status-filter="not_started"><span class="text-muted small">未开始</span><span class="fs-4 fw-bold" id="trainingNotStarted">—</span></button></div>
-                    <div class="col-12 col-lg training-rate"><div class="card p-3 h-100"><div class="text-muted small">完成率</div><div class="fs-4 fw-bold" id="trainingRate">—</div><span class="training-track" aria-hidden="true"><span id="trainingGauge"></span></span></div></div>
+                    <div class="col-12 col-lg training-rate"><div class="card p-3 h-100"><div class="text-muted small">完成率</div><div class="fs-4 fw-bold" id="trainingRate">—</div></div></div>
                 </div>
                 <div data-stack>
                 <section data-fold="progress" data-title="学员进度明细" data-icon="chart">
@@ -625,13 +625,14 @@
                         <table class="table table-hover align-middle" id="trainingTable">
                             <thead>
                                 <tr>
-                                    <th>姓名 / 学号</th>
+                                    <th>姓名</th>
+                                    <th>学号</th>
                                     <th>培训状态</th>
                                     <th>学习进度</th>
                                     <th>手机号</th>
-                                    <th id="trainingProjectHeading">招募项目</th>
-                                    <th>答题情况</th>
-                                    <th>学习时间</th>
+                                    <th>答对题数</th>
+                                    <th>最近学习</th>
+                                    <th>详情</th>
                                 </tr>
                             </thead>
                             <tbody></tbody>
@@ -1662,21 +1663,20 @@
         let trainingStatusFilter = "all";
 
         function refreshTrainingRecruitFilter(list) {
-            const select = document.getElementById("trainingRecruitFilter");
-            if (!select) return;
-            const current = select.value;
-            select.textContent = "";
-            const allOpt = document.createElement("option");
-            allOpt.value = "";
-            allOpt.textContent = "全部招募";
-            select.appendChild(allOpt);
-            (list || []).filter(item => item.training_required !== false).forEach(item => {
-                const opt = document.createElement("option");
-                opt.value = item.id;
-                opt.textContent = item.exam_name;
-                select.appendChild(opt);
-            });
-            select.value = current;
+            const current = trainingFilter.value;
+            const exams = list.filter(item => item.training_required !== false).sort((a,b)=>b.id-a.id);
+            trainingFilter.replaceChildren(...exams.map(item => new Option(item.exam_name,item.id)));
+            trainingFilter.disabled = !exams.length;
+            if (!exams.length) {
+                trainingFilter.add(new Option('暂无需要培训的招募',''));
+            } else {
+                trainingFilter.value = exams.some(item=>String(item.id)===current) ? current : exams[0].id;
+            }
+            trainingFilter.title = trainingFilter.selectedOptions[0].text;
+            if (document.getElementById('training-panel').classList.contains('active')) {
+                loadTrainingOverview();
+                if (current !== trainingFilter.value) loadTrainingConfig(videoBox);
+            }
         }
 
         function updateTrainingStatusFilterButtons() {
@@ -1864,12 +1864,13 @@
                 return;
             }
             const {el} = kw;
-            const showProject = !document.getElementById('trainingProjectHeading').hidden;
             rows.forEach(row => {
                 const tr = document.createElement('tr');
                 tr.dataset.state = row.is_completed ? 'completed' : row.max_watched_seconds > 0 ? 'learning' : 'not_started';
-                const student = tr.insertCell();
-                student.append(el('strong',row.name),el('small',row.student_id));
+                tr.insertCell().append(el('strong',row.name));
+                const studentId = tr.insertCell();
+                studentId.dataset.label = '学号';
+                studentId.textContent = row.student_id;
                 const status = tr.insertCell();
                 status.append(el('span',row.training_status || '未开始','training-state'));
 
@@ -1884,35 +1885,34 @@
                 track.append(fill);
                 line.append(track,el('strong',pct));
                 progress.append(line);
-                if (row.is_completed && row.training_status?.includes('免看视频')) {
-                    progress.append(el('small','免看视频'));
-                    status.firstChild.textContent = '答题通过';
-                } else if (row.duration_seconds || row.max_watched_seconds) {
-                    const duration = row.duration_seconds ? formatTrainingSeconds(row.duration_seconds) : '—';
-                    progress.append(el('small', '已看至 ' + formatTrainingSeconds(row.max_watched_seconds) + ' / ' + duration));
+                const exempt = row.is_completed && row.training_status?.includes('免看视频');
+                if (exempt) status.firstChild.textContent = '答题通过';
+                for (const [label,value] of [
+                    ['手机号',row.phone],
+                    ['答对题数',row.question_attempts ? row.answered_question_count + ' 题' : '—'],
+                    ['最近学习',row.last_active_at]
+                ]) {
+                    const cell = tr.insertCell();
+                    cell.dataset.label = label;
+                    cell.textContent = value || '—';
                 }
-
-                const phone = tr.insertCell();
-                phone.dataset.label = '手机号';
-                phone.textContent = row.phone || '—';
-                if (showProject) {
-                    const project = tr.insertCell();
-                    project.className = 'training-project';
-                    project.dataset.label = '招募项目';
-                    project.textContent = row.recruit_name;
-                }
-                const answers = tr.insertCell();
-                answers.dataset.label = '答题情况';
-                if (row.question_attempts) {
-                    answers.append('答对 ' + row.answered_question_count + ' 题',
-                        el('small','作答 ' + row.question_attempts + ' 次 · 错 ' + row.wrong_attempts + ' 次'));
-                } else {
-                    answers.textContent = '—';
-                }
-                const times = tr.insertCell();
-                times.dataset.label = '学习时间';
-                times.append(row.last_active_at ? '最近 ' + row.last_active_at : '—');
-                if (row.completed_at) times.append(el('small','完成 ' + row.completed_at));
+                const toggle = el('button','展开','btn btn-sm btn-light');
+                toggle.type = 'button';
+                toggle.setAttribute('aria-expanded','false');
+                const detail = el('tr','','training-detail');
+                const cell = detail.insertCell();
+                tr.insertCell().append(toggle);
+                cell.colSpan = tr.cells.length;
+                const duration = row.duration_seconds ? formatTrainingSeconds(row.duration_seconds) : '—';
+                const watched = exempt ? '答题通过，免看视频' : '已看至 ' + formatTrainingSeconds(row.max_watched_seconds) + ' / ' + duration;
+                cell.append(el('span',watched), el('span','作答 ' + (row.question_attempts || 0) + ' 次 · 错 ' +
+                    (row.wrong_attempts || 0) + ' 次'), el('span','完成时间 ' + (row.completed_at || '—')));
+                toggle.onclick = () => {
+                    if (detail.isConnected) detail.remove();
+                    else tr.after(detail);
+                    toggle.textContent = detail.isConnected ? '收起' : '展开';
+                    toggle.setAttribute('aria-expanded',String(detail.isConnected));
+                };
                 tbody.appendChild(tr);
             });
         }
@@ -1929,7 +1929,7 @@
         const trainingStates = {all:'全部',completed:'已完成',learning:'学习中',not_started:'未开始',incomplete:'未完成'};
         function trainingQuery() {
             const query = new URLSearchParams({status:trainingStatusFilter,sort:trainingSort.value});
-            if (trainingFilter.value) query.set('recruit_id',trainingFilter.value);
+            query.set('recruit_id',trainingFilter.value);
             return query;
         }
         function fetchTraining(query,signal) {
@@ -1972,7 +1972,7 @@
         async function loadTrainingOverview(page=1) {
             const tbody = document.querySelector("#trainingTable tbody");
             const emptyEl = document.getElementById("trainingEmpty");
-            document.getElementById('trainingProjectHeading').hidden = Boolean(trainingFilter.value);
+            trainingFilter.title = trainingFilter.selectedOptions[0]?.text || '';
             clearTimeout(searchTimer);
             copyPhones.disabled = true;
             trainingMatches.textContent = '正在加载进度…';
@@ -1983,6 +1983,17 @@
             pager.replaceChildren();
             updateTrainingStatusFilterButtons();
             trainingRequest?.abort();
+            if (!trainingFilter.value) {
+                trainingMatches.textContent = window.latestRecruitList ? '暂无需要培训的招募' : '正在加载招募…';
+                for (const id of ['trainingTotal','trainingCompleted','trainingLearning','trainingNotStarted','trainingRate']) {
+                    document.getElementById(id).textContent = '—';
+                }
+                for (const box of [videoBox,questionBox,progressBox]) {
+                    box.dataset.summary = '';
+                    box.dispatchEvent(new Event('foldrefresh'));
+                }
+                return;
+            }
             const request = trainingRequest = new AbortController();
             const expanded = progressBox.classList.contains('is-open');
             const query = trainingQuery();
@@ -1999,16 +2010,15 @@
                 document.getElementById("trainingNotStarted").textContent = summary.not_started || 0;
                 document.getElementById("trainingRate").textContent = `${summary.completion_rate || 0}%`;
 
-                document.getElementById('trainingGauge').style.width = (summary.completion_rate || 0) + '%';
-                videoBox.dataset.summary = (trainingFilter.value ? '所选招募 · ' : '新招募默认 · ') + result.video_name;
+                videoBox.dataset.summary = '所选招募 · ' + result.video_name;
                 questionBox.dataset.summary = result.question_count + ' 道题';
                 for (const box of [videoBox,questionBox,progressBox]) box.dispatchEvent(new Event('foldrefresh'));
                 if (!expanded || !progressBox.classList.contains('is-open')) return;
                 copyPhones.disabled = !result.unfinished;
                 copyPhones.textContent = '复制' + (['learning','not_started'].includes(trainingStatusFilter)
                     ? trainingStates[trainingStatusFilter] : '未完成') + '手机号';
-                trainingMatches.textContent = trainingStates[trainingStatusFilter] + ' · 共 ' + result.matched + ' 条' +
-                    (copyPhones.disabled ? '' : '　复制范围为当前筛选下所有页的未完成学员，手机号自动去重');
+                trainingMatches.textContent = trainingStates[trainingStatusFilter] + ' · 共 ' + result.matched + ' 条';
+                copyPhones.title = '复制当前筛选下所有页的未完成学员手机号，自动去重';
                 pager.append(kw.pager(result.page,result.page_size,result.matched,loadTrainingOverview));
                 trainingOverviewRows = result.data || [];
                 renderTrainingOverviewRows();
@@ -2017,7 +2027,6 @@
                 for (const id of ['trainingTotal','trainingCompleted','trainingLearning','trainingNotStarted','trainingRate']) {
                     document.getElementById(id).textContent = '—';
                 }
-                document.getElementById('trainingGauge').style.width = '0%';
                 progressBox.dispatchEvent(new Event('foldrefresh'));
                 trainingMatches.textContent = '加载失败，请刷新重试';
                 console.error("加载培训进度失败:", err);
@@ -2045,6 +2054,10 @@
                 console.error(err);
                 empty.hidden = false;
                 empty.textContent = '加载失败，请刷新重试';
+                if (!trainingFilter.value) {
+                    trainingFilter.replaceChildren(new Option('招募加载失败',''));
+                    trainingMatches.textContent = '加载失败，请刷新重试';
+                }
                 document.getElementById('examSummary').textContent = '刷新失败';
                 showToast("加载招募失败，请检查网络或重新登录", "danger");
             } finally {
@@ -2281,7 +2294,7 @@
             loadTrainingOverview();
             loadTrainingConfig(videoBox);
         });
-        document.getElementById('refreshTrainingBtn')?.addEventListener('click', () => loadTrainingOverview());
+        document.getElementById('refreshTrainingBtn')?.addEventListener('click', () => loadRecruitList());
         document.getElementById('trainingQuestionForm')?.addEventListener('submit', saveTrainingQuestion);
         document.getElementById('resetTrainingQuestionFormBtn')?.addEventListener('click', resetTrainingQuestionForm);
         document.getElementById('cancelTrainingQuestionEditBtn')?.addEventListener('click', resetTrainingQuestionForm);
