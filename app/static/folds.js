@@ -141,7 +141,8 @@
         window.addEventListener('hashchange',jump);
         document.querySelector('a[href="#myRegForm"]').addEventListener('click',jump);
         observe(by('myList'), () => reveal('myRegForm'));
-        jump();
+        // The stack is still hidden until the parser passes this script.
+        document.addEventListener('DOMContentLoaded',jump,{once:true});
     }
     if (!seat) return;
     for (const id of ['passRateResult','singleExamResult','studentScoreResult']) {
@@ -163,5 +164,6 @@
         if (['#training','#tools','#classroom','#recruit'].includes(location.hash)) by(location.hash.slice(1)+'-tab').click();
     }
     window.addEventListener('hashchange',openTab);
-    openTab();
+    // Bootstrap and the tab-specific handlers load after the cards.
+    document.addEventListener('DOMContentLoaded',openTab,{once:true});
 })();

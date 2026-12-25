@@ -1,3 +1,6 @@
+/* Keep unmounted forms out of the first paint, even during streamed HTML.
+   The parser clears the guard after folds.js, including on a failed download. */
+.folds-pending [data-stack] { display:none!important }
 .fold-bar,.fold-trigger,.fold-icon,.fold-arrow { display:flex; align-items:center }
 .fold-bar { justify-content:space-between; margin-bottom:14px; font-size:14px; font-weight:650; color:#494069 }
 .fold-actions {

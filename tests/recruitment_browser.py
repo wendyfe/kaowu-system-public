@@ -29,6 +29,7 @@ def smoke(client):
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.on('dialog', lambda d: (print(d.message,flush=True), d.accept()))
         page.context.add_cookies([{'name':k,'value':v,'url':origin} for k,v in client.cookies.items()])
+        check_first_paint(page, origin)
         page.goto(origin+'/admin',wait_until='domcontentloaded')
 
         def click(label):
@@ -220,3 +221,45 @@ def check_aurora(page, origin):
     assert page.get_by_label('折射强度', exact=True).is_hidden()
     blur.press('End')
     assert ball.evaluate("el => getComputedStyle(el).backdropFilter.includes('10px')")
+
+
+def check_first_paint(page, origin):
+    # Hold each response independently so a warm cache cannot mask the raw form.
+    for path, panel, form, keys in [
+        ('/admin', '#recruit-panel', '#addRecruitForm', ['filters', 'publish', 'exams']),
+        ('/student', '.content-wrapper', '#myRegForm', ['register', 'lookup']),
+    ]:
+        probe = page.context.browser.new_page(storage_state=page.context.storage_state())
+        probe.set_default_timeout(15000)
+        probe.add_init_script(f'''
+            for (const key of {keys!r}) localStorage.setItem('kaowu.fold.v1.' + key, 'false');
+        ''')
+        pending = {}
+        def release(name):
+            for _ in range(200):
+                if name in pending:
+                    pending[name].continue_()
+                    return
+                probe.wait_for_timeout(25)
+            raise AssertionError(f'{name} was never requested')
+
+        probe.route('**/folds.js*', lambda route: pending.update(folds=route))
+        probe.route('**/bootstrap.bundle.min.js', lambda route: pending.update(bootstrap=route))
+        try:
+            probe.goto(origin + path, wait_until='commit')
+            probe.locator(form).wait_for(state='attached')
+            assert probe.locator(form).is_hidden()
+            probe.wait_for_function("document.querySelector('script[src*=\"folds.js\"]') !== null")
+            release('folds')
+            buttons = probe.locator(panel + ' .fold-trigger')
+            buttons.first.wait_for()
+            assert buttons.count() == len(keys)
+            assert probe.locator(form).is_hidden()
+            assert probe.locator(panel + ' .fold-trigger[aria-expanded=true]').count() == 0
+            height = buttons.first.evaluate('b=>b.closest("[data-fold]").offsetHeight')
+            release('bootstrap')
+            probe.wait_for_load_state('domcontentloaded')
+            assert probe.locator(form).is_hidden()
+            assert buttons.first.evaluate('b=>b.closest("[data-fold]").offsetHeight') == height
+        finally:
+            probe.close()
