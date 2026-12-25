@@ -145,7 +145,7 @@ with m.SessionLocal() as db:
     with m.SessionLocal() as db:
         db.add(m.Recruitment(id=2, exam_name='分页测试', need_num=65, training_required=True))
         db.add_all(m.Registration(id=100+i, recruitment_id=2, name=f'学员{i}', student_id=f'{i:08}',
-                                  phone='13000000000', qq='10000', ip_address='127.0.0.1',
+                                  phone=f'1300000{i:04}' if i<64 else '13000000063', qq='10000', ip_address='127.0.0.1',
                                   quiz_result='passed' if i == 0 else None) for i in range(65))
         db.add(m.TrainingQuestion(id=100, prompt='测试', options_json='["A","B"]'))
         db.add_all(m.TrainingProgress(registration_id=i, max_watched_seconds=12, is_completed=True)
@@ -166,3 +166,20 @@ with m.SessionLocal() as db:
         assert {row['registration_id'] for row in filtered['data']} == ids
     assert c.get(overview+'&page=-1').status_code == 400
     assert c.get(overview+'&status=invalid').status_code == 400
+
+    def search(term):
+        return ok(c.post(overview+'&page=1',data={'q':term}))
+    assert search('学员63')['matched'] == 1
+    assert search('00000064')['matched'] == 1
+    assert search('13000000063')['matched'] == 2
+    assert search('%')['matched'] == 0
+    assert search('13000000000')['unfinished'] == 0
+    assert ok(c.get(overview+'&page=1&sort=desc'))['data'][0]['registration_id'] == 100
+    assert ok(c.get(overview+'&page=1&sort=asc'))['data'][0]['progress_pct'] == 0
+    assert ok(c.get(overview+'&page=1&status=incomplete'))['matched'] == 63
+    contacts = overview+'&contacts=true&status='
+    assert c.get(contacts+'completed').status_code == 400
+    phones = ok(c.get(contacts+'incomplete'))['phones']
+    assert len(phones) == 62 and '13000000000' not in phones and '13000000002' not in phones
+    assert ok(c.get(contacts+'learning'))['phones'] == ['13000000001']
+    assert ok(c.post(contacts+'not_started',data={'q':'学员64'}))['phones'] == ['13000000063']

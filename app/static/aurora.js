@@ -30,7 +30,7 @@
         if (!selected) return;
         const headings = {
             'recruit-tab': ['学生招募','管理报名名单与考场分组'],
-            'training-tab': ['培训管理','管理视频、随堂题目与学习进度'],
+            'training-tab': ['培训管理','查看培训进度，跟踪学员完成情况'],
             'classroom-tab': ['教室管理','维护教学楼与考场信息'],
             'tools-tab': ['考务工具箱','排考、成绩统计与数据处理']
         };

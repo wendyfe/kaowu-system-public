@@ -98,9 +98,6 @@
 .fold-name + .fold-summary:empty + .fold-arrow { margin-left:auto }
 .fold-trigger .fold-name { flex:0 1 auto }
 .fold-trigger .fold-summary { max-width:65% }
-[data-fold=filters] #examSearch { flex:1 1 14rem }
-[data-fold=publish] .fold-icon { background:linear-gradient(125deg,#5033da,#9741df); color:white }
-[data-fold=publish] .fold-name { color:var(--violet) }
 [data-fold=exams] .fold-summary { white-space:normal; text-wrap:balance }
 [data-fold=learning] { margin:0 }
 [data-fold=lookup] { scroll-margin-top:16px }
@@ -116,8 +113,6 @@
     #workspace [data-fold=plannerPool] { position:static }
     .fold-trigger .fold-summary { max-width:100% }
     .fold-trigger .fold-name:has(+ .fold-summary:empty) { grid-row:1 / 3 }
-    [data-fold=filters] #examSearch { flex-basis:100% }
-    [data-fold=filters] #examStatus { flex:1 }
 }
 
 #workspace .kwperson span { min-width:0; overflow-wrap:anywhere }

@@ -340,10 +340,10 @@
         }
     </style>
     <link rel="stylesheet" href="/static/recruit.css">
-    <link rel="stylesheet" href="/static/aurora.css?v=12">
-    <link rel="preload" as="script" href="/static/folds.js?v=12">
-    <link rel="stylesheet" href="/static/folds.css?v=12">
-    <script defer src="/static/aurora.js?v=12"></script>
+    <link rel="stylesheet" href="/static/aurora.css?v=14">
+    <link rel="preload" as="script" href="/static/folds.js?v=14">
+    <link rel="stylesheet" href="/static/folds.css?v=14">
+    <script defer src="/static/aurora.js?v=14"></script>
     <script>document.documentElement.classList.add('folds-pending')</script>
 </head>
 <body class="page-admin">
@@ -484,115 +484,168 @@
         <!-- 招募管理 -->
         <div class="tab-pane fade show active" id="recruit-panel" role="tabpanel">
             <div class="content-wrapper">
-                <div class="container mt-5 mb-5">
-
-                <div data-stack="招募模块">
-                <section data-fold="filters" data-title="搜索与筛选" data-icon="chart">
-                <div class="d-flex flex-wrap gap-2 align-items-center">
-                    <input id="examSearch" aria-label="搜索考试名称" class="form-control w-auto" placeholder="搜索考试名称">
-                    <select id="examStatus" aria-label="筛选考试状态" class="form-select w-auto"><option value="">当前考试</option><option>进行中</option><option>已满员</option><option>已截止</option><option>已关闭</option><option>已归档</option><option>全部</option></select>
-                    <button class="btn btn-outline-secondary" onclick="loadRecruitList()">刷新</button>
-                </div>
-                </section>
-                <div id="publishBox" data-fold="publish" data-title="发布新招募" data-icon="quiz" data-closed>
-            <form id="addRecruitForm">
-                <div class="row g-4">
-                    <div class="col-md-5">
-                        <label class="form-label">考试名称</label>
-                        <input type="text" name="exam_name" class="form-control" required placeholder="如：2026年上半年四六级考试">
-                    </div>
-                    <div class="col-md-3">
-                        <label class="form-label">招募人数</label>
-                        <input type="number" name="need_num" class="form-control" min="1" required placeholder="请输入人数">
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label">截止时间 <span class="text-muted fw-normal">（可选）</span></label>
-                        <input type="text" class="form-control" id="publishEndTime" placeholder="点击选择截止时间">
-                    </div>
-                </div>
-                <div class="row g-4 mt-2">
-                    <div class="col-md-6">
-                        <label class="form-label">QQ加群链接 <span class="text-muted fw-normal">（可选）</span></label>
-                        <input type="url" name="qq_group" class="form-control" placeholder="从QQ群管理复制加群链接，粘贴到此处">
-                        <div class="form-text">在QQ群 → 群管理 → 加群设置中生成加群链接（如 https://qm.qq.com/q/xxxxx）</div>
-                    </div>
-                </div>
-                <!-- 选择考场场地 -->
-                <div class="row mt-4 pt-3 border-top">
-                    <div class="col-12">
-                        <h5 class="mb-3">选择考场场地</h5>
-                        <div id="publishClassroomTree" class="mb-2">
-                            <div class="text-muted small py-2">加载中...</div>
+                <div class="container mt-4 mb-5" data-stack>
+                    <section data-fold="exams" data-title="招募列表" data-icon="desk">
+                        <span id="examSummary" hidden>正在加载…</span>
+                        <div id="publishBox" hidden>
+                            <div class="d-flex align-items-center justify-content-between mb-3">
+                                <h2 class="h5 fw-bold mb-0">发布新招募</h2>
+                                <button type="button" class="btn btn-light btn-sm" data-close-publish>收起表单</button>
+                            </div>
+                            <form id="addRecruitForm">
+                                <div class="row g-4">
+                                    <div class="col-md-5">
+                                        <label class="form-label">考试名称</label>
+                                        <input type="text" name="exam_name" class="form-control" required placeholder="如：2026年上半年四六级考试">
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label">招募人数</label>
+                                        <input type="number" name="need_num" class="form-control" min="1" required placeholder="请输入人数">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label">截止时间 <span class="text-muted fw-normal">（可选）</span></label>
+                                        <input type="text" class="form-control" id="publishEndTime" placeholder="点击选择截止时间">
+                                    </div>
+                                </div>
+                                <div class="row g-4 mt-2">
+                                    <div class="col-md-6">
+                                        <label class="form-label">QQ加群链接 <span class="text-muted fw-normal">（可选）</span></label>
+                                        <input type="url" name="qq_group" class="form-control" placeholder="从QQ群管理复制加群链接，粘贴到此处">
+                                        <div class="form-text">在QQ群 → 群管理 → 加群设置中生成加群链接（如 https://qm.qq.com/q/xxxxx）</div>
+                                    </div>
+                                </div>
+                                <!-- 选择考场场地 -->
+                                <div class="row mt-4 pt-3 border-top">
+                                    <div class="col-12">
+                                        <h5 class="mb-3">选择考场场地</h5>
+                                        <div id="publishClassroomTree" class="mb-2">
+                                            <div class="text-muted small py-2">加载中...</div>
+                                        </div>
+                                        <div class="d-flex justify-content-between align-items-center pt-2 mt-2">
+                                            <span id="publishSelectionCount" class="text-muted small">已选 0 间教室 → 0 个考场</span>
+                                        </div>
+                                        <input type="hidden" name="classroom_ids" id="publishClassroomIds">
+                                        <input type="hidden" name="exam_modes" id="publishExamModes">
+                                    </div>
+                                </div>
+                                <!-- 人员与培训 -->
+                                <div class="row mt-4 pt-3 border-top">
+                                    <div class="col-md-6">
+                                        <h5 class="mb-3">人员与培训</h5>
+                                        <div class="form-check">
+                                            <input type="checkbox" class="form-check-input" name="has_floor_supervisors" id="publishHasFloorSupervisors" value="true">
+                                            <label class="form-check-label" for="publishHasFloorSupervisors">需要楼栋负责人（大考建议勾选，小考可跳过）</label>
+                                            <div class="form-text">可在分组时指定各楼栋负责人</div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6 mt-3 mt-md-0">
+                                        <h5 class="mb-3">培训配置</h5>
+                                        <div class="form-check">
+                                            <input type="checkbox" class="form-check-input" name="training_required" id="publishTrainingRequired" value="true" checked>
+                                            <label class="form-check-label" for="publishTrainingRequired">本次要求完成培训视频</label>
+                                            <div class="form-text">取消勾选后，学生端不显示培训入口，培训进度页也不统计该招募</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="d-flex flex-wrap gap-2 mt-4">
+                                    <button type="submit" class="btn btn-custom">
+                                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: -3px; margin-right: 4px">
+                                            <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                                        </svg>
+                                        发布招募
+                                    </button>
+                                    <button type="button" class="btn btn-light" data-close-publish>返回列表</button>
+                                </div>
+                            </form>
                         </div>
-                        <div class="d-flex justify-content-between align-items-center pt-2 mt-2">
-                            <span id="publishSelectionCount" class="text-muted small">已选 0 间教室 → 0 个考场</span>
+                        <div class="exam-toolbar" role="search" aria-label="筛选招募列表">
+                            <input id="examSearch" type="search" aria-label="搜索考试名称" class="form-control" placeholder="搜索考试名称">
+                            <select id="examStatus" aria-label="筛选考试状态" class="form-select">
+                                <option value="">当前考试</option>
+                                <option>进行中</option><option>已满员</option><option>已截止</option>
+                                <option>已关闭</option><option>已归档</option><option>全部</option>
+                            </select>
+                            <button type="button" class="btn btn-light" id="examReset" hidden>重置</button>
+                            <button type="button" class="btn btn-outline-secondary" id="examRefresh">刷新</button>
+                            <button type="button" class="btn btn-primary" id="publishToggle" aria-controls="publishBox" aria-expanded="false">＋ 发布新招募</button>
                         </div>
-                        <input type="hidden" name="classroom_ids" id="publishClassroomIds">
-                        <input type="hidden" name="exam_modes" id="publishExamModes">
-                    </div>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0" id="recruitTable">
+                                <thead>
+                                    <tr>
+                                        <th>考试名称</th>
+                                        <th>报名进度</th>
+                                        <th>截止时间</th>
+                                        <th>状态</th>
+                                        <th>培训</th>
+                                        <th>考场数</th>
+                                        <th>操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody></tbody>
+                            </table>
+                        </div>
+                        <div id="examEmpty" class="text-center text-muted py-4" role="status">正在加载招募列表…</div>
+                    </section>
                 </div>
-                <!-- 人员与培训 -->
-                <div class="row mt-4 pt-3 border-top">
-                    <div class="col-md-6">
-                        <h5 class="mb-3">人员与培训</h5>
-                        <div class="form-check">
-                            <input type="checkbox" class="form-check-input" name="has_floor_supervisors" id="publishHasFloorSupervisors" value="true">
-                            <label class="form-check-label" for="publishHasFloorSupervisors">需要楼栋负责人（大考建议勾选，小考可跳过）</label>
-                            <div class="form-text">可在分组时指定各楼栋负责人</div>
-                        </div>
-                    </div>
-                    <div class="col-md-6 mt-3 mt-md-0">
-                        <h5 class="mb-3">培训配置</h5>
-                        <div class="form-check">
-                            <input type="checkbox" class="form-check-input" name="training_required" id="publishTrainingRequired" value="true" checked>
-                            <label class="form-check-label" for="publishTrainingRequired">本次要求完成培训视频</label>
-                            <div class="form-text">取消勾选后，学生端不显示培训入口，培训进度页也不统计该招募</div>
-                        </div>
-                    </div>
-                </div>
-                <button type="submit" class="btn btn-custom mt-4">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: -3px; margin-right: 4px">
-                        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
-                    </svg>
-                    发布招募
-                </button>
-            </form>
-        </div>
-
-        <!-- 招募列表 -->
-        <div data-fold="exams" data-title="招募列表" data-icon="desk">
-            <span id="examSummary" hidden></span>
-            <div class="row">
-                <div class="col-12">
-            <div class="table-responsive">
-                <table class="table table-hover align-middle" id="recruitTable">
-                    <thead>
-                        <tr>
-                            <th style="width:25%">考试名称</th>
-                            <th style="width:10%">需招募人数</th>
-                            <th style="width:12%">已报名人数</th>
-                            <th style="width:18%">结束时间</th>
-                            <th style="width:10%">状态</th>
-                            <th style="width:10%">培训</th>
-                            <th style="width:10%">考场数</th>
-                            <th style="width:20%">操作</th>
-                        </tr>
-                    </thead>
-                    <tbody></tbody>
-                </table>
-            </div>
-            </div><!-- /.col-12 -->
-        </div><!-- /.row -->
-    </div>
-                </div><!-- /招募模块 -->
-            </div><!-- /.container -->
         </div><!-- /content-wrapper -->
     </div><!-- /recruit-panel -->
 
         <!-- 培训进度 -->
         <div class="tab-pane fade" id="training-panel" role="tabpanel">
-            <div class="container mt-4 mb-5 fold-stack" data-stack="培训模块">
-                <section data-fold="videos" data-title="培训视频" data-icon="play">
+            <div class="container mt-4 mb-5">
+                        <div class="training-filter-actions d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2 mb-3">
+                            <h2 class="h5 fw-bold mb-0 me-auto text-nowrap">培训进度总览</h2>
+                            <select aria-label="招募项目" id="trainingRecruitFilter" class="form-select form-select-sm">
+                                <option value="">全部招募</option>
+                            </select>
+                            <button type="button" id="refreshTrainingBtn" class="btn btn-sm btn-outline-primary text-nowrap flex-shrink-0">刷新</button>
+                        </div>
+                <div class="row row-cols-2 row-cols-lg-5 g-3 mb-4">
+                    <div class="col"><button type="button" class="card p-3 w-100 text-start border training-summary-card active" data-training-status-filter="all"><span class="text-muted small">培训人数</span><span class="fs-4 fw-bold" id="trainingTotal">—</span></button></div>
+                    <div class="col"><button type="button" class="card p-3 w-100 text-start border training-summary-card" data-training-status-filter="completed"><span class="text-muted small">已完成</span><span class="fs-4 fw-bold text-success" id="trainingCompleted">—</span></button></div>
+                    <div class="col"><button type="button" class="card p-3 w-100 text-start border training-summary-card" data-training-status-filter="learning"><span class="text-muted small">学习中</span><span class="fs-4 fw-bold text-warning-emphasis" id="trainingLearning">—</span></button></div>
+                    <div class="col"><button type="button" class="card p-3 w-100 text-start border training-summary-card" data-training-status-filter="not_started"><span class="text-muted small">未开始</span><span class="fs-4 fw-bold text-danger" id="trainingNotStarted">—</span></button></div>
+                    <div class="col-12 col-lg training-rate"><div class="card p-3 h-100"><div class="text-muted small">完成率</div><div class="fs-4 fw-bold" id="trainingRate">—</div><progress id="trainingGauge" aria-label="培训完成率" value="0" max="100"></progress></div></div>
+                </div>
+                <div data-stack>
+                <section data-fold="progress" data-title="学员进度明细" data-icon="chart">
+                    <div class="training-tools mb-3">
+                        <input id="trainingSearch" type="search" class="form-control" placeholder="搜索姓名、学号、手机号" aria-label="搜索学员">
+                        <select id="trainingSort" class="form-select" aria-label="学习进度排序">
+                            <option value="recent">最近报名优先</option>
+                            <option value="asc">进度从低到高</option>
+                            <option value="desc">进度从高到低</option>
+                        </select>
+                        <button type="button" class="btn btn-outline-primary" data-training-status-filter="incomplete">只看未完成</button>
+                        <button type="button" class="btn btn-primary" id="copyTrainingPhones" disabled>复制未完成手机号</button>
+                    </div>
+                    <div id="trainingMatches" class="small mb-2" role="status"></div>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle" id="trainingTable">
+                            <thead>
+                                <tr>
+                                    <th>姓名</th>
+                                    <th>学号</th>
+                                    <th>培训状态</th>
+                                    <th>学习进度</th>
+                                    <th>手机号</th>
+                                    <th>招募项目</th>
+                                    <th>答题情况</th>
+                                    <th>最远观看</th>
+                                    <th>最近学习</th>
+                                    <th>完成时间</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                    <div id="trainingPager"></div>
+                    <div id="trainingEmpty" class="text-center py-4 text-muted" style="display:none;">暂无报名记录</div>
+                </section>
+                </div>
+                <div class="fold-stack mt-4" data-stack="培训配置">
+                <section data-fold="videos" data-title="培训视频" data-icon="play" data-closed>
                     <div id="videoAdmin"></div>
                 </section>
                 <section data-fold="questions" data-title="视频节点题" data-icon="quiz" data-closed>
@@ -650,42 +703,7 @@
                         <div id="trainingQuestionEmpty" class="text-center py-3 text-muted" style="display:none;">暂无题目</div>
                     </div>
                 </section>
-                <section data-fold="progress" data-title="学习进度" data-icon="chart">
-                        <div class="training-filter-actions d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2 ms-md-auto">
-                            <select id="trainingRecruitFilter" class="form-select form-select-sm">
-                                <option value="">全部招募</option>
-                            </select>
-                            <button type="button" id="refreshTrainingBtn" class="btn btn-sm btn-outline-primary text-nowrap flex-shrink-0">刷新</button>
-                        </div>
-                <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-5 g-3 mb-4">
-                    <div class="col"><button type="button" class="card p-3 w-100 text-start border training-summary-card active" data-training-status-filter="all"><span class="text-muted small">总报名人数</span><span class="fs-4 fw-bold" id="trainingTotal">0</span></button></div>
-                    <div class="col"><button type="button" class="card p-3 w-100 text-start border training-summary-card" data-training-status-filter="completed"><span class="text-muted small">已完成培训</span><span class="fs-4 fw-bold text-success" id="trainingCompleted">0</span></button></div>
-                    <div class="col"><button type="button" class="card p-3 w-100 text-start border training-summary-card" data-training-status-filter="learning"><span class="text-muted small">学习中</span><span class="fs-4 fw-bold text-primary" id="trainingLearning">0</span></button></div>
-                    <div class="col"><button type="button" class="card p-3 w-100 text-start border training-summary-card" data-training-status-filter="not_started"><span class="text-muted small">未开始</span><span class="fs-4 fw-bold text-secondary" id="trainingNotStarted">0</span></button></div>
-                    <div class="col"><div class="card p-3 h-100"><div class="text-muted small">完成率</div><div class="fs-4 fw-bold" id="trainingRate">0%</div></div></div>
                 </div>
-                    <div class="table-responsive">
-                        <table class="table table-hover align-middle" id="trainingTable">
-                            <thead>
-                                <tr>
-                                    <th>招募项目</th>
-                                    <th>姓名</th>
-                                    <th>学号</th>
-                                    <th>手机号</th>
-                                    <th>培训状态</th>
-                                    <th>学习进度</th>
-                                    <th>答题情况</th>
-                                    <th>最远观看</th>
-                                    <th>最近学习</th>
-                                    <th>完成时间</th>
-                                </tr>
-                            </thead>
-                            <tbody></tbody>
-                        </table>
-                    </div>
-                    <div id="trainingPager"></div>
-                    <div id="trainingEmpty" class="text-center py-4 text-muted" style="display:none;">暂无报名记录</div>
-                </section>
             </div>
         </div>
 
@@ -1478,7 +1496,7 @@
         </div>
     </footer>
 
-    <script src="/static/folds.js?v=12"></script>
+    <script src="/static/folds.js?v=14"></script>
     <script>document.documentElement.classList.remove('folds-pending')</script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
@@ -1676,7 +1694,9 @@
                 const active = btn.dataset.trainingStatusFilter === trainingStatusFilter;
                 btn.classList.toggle("active", active);
                 btn.classList.toggle("border-primary", active);
-                btn.classList.toggle("shadow-sm", active);
+                if (btn.dataset.trainingStatusFilter === 'incomplete') {
+                    btn.textContent = active ? '查看全部状态' : '只看未完成';
+                }
                 btn.setAttribute("aria-pressed", active ? "true" : "false");
             });
         }
@@ -1811,6 +1831,7 @@
                 showToast(data.msg || "题目已保存", "success");
                 resetTrainingQuestionForm();
                 loadTrainingQuestions();
+                loadTrainingOverview();
             } catch (err) {
                 console.error("保存培训题目失败:", err);
                 showToast("保存培训题目失败", "danger");
@@ -1832,6 +1853,7 @@
                 showToast(data.msg || "题目已删除", "success");
                 resetTrainingQuestionForm();
                 loadTrainingQuestions();
+                loadTrainingOverview();
             } catch (err) {
                 console.error("删除培训题目失败:", err);
                 showToast("删除培训题目失败", "danger");
@@ -1848,16 +1870,14 @@
             updateTrainingStatusFilterButtons();
             if (rows.length === 0) {
                 emptyEl.style.display = "block";
-                emptyEl.textContent = trainingStatusFilter !== "all" ? "当前筛选下暂无报名记录" : "暂无报名记录";
+                emptyEl.textContent = trainingStatusFilter !== "all" || trainingSearch.value.trim() ? "当前筛选下暂无报名记录" : "暂无报名记录";
                 return;
             }
             rows.forEach(row => {
                 const tr = document.createElement("tr");
                 [
-                    row.recruit_name,
                     row.name,
                     row.student_id,
-                    row.phone,
                 ].forEach(value => {
                     const td = document.createElement("td");
                     td.textContent = value || "";
@@ -1875,7 +1895,7 @@
                 progress.style.height = "8px";
                 progress.style.minWidth = "90px";
                 const bar = document.createElement("div");
-                bar.className = "progress-bar " + (row.is_completed ? "bg-success" : "bg-primary");
+                bar.className = "progress-bar " + (row.is_completed ? "bg-success" : "bg-warning");
                 bar.style.width = `${pct}%`;
                 progress.appendChild(bar);
                 const label = document.createElement("div");
@@ -1885,6 +1905,11 @@
                 tdPct.appendChild(label);
                 tr.appendChild(tdPct);
 
+                for (const value of [row.phone, row.recruit_name]) {
+                    const td = document.createElement("td");
+                    td.textContent = value || "—";
+                    tr.appendChild(td);
+                }
                 const tdQuestions = document.createElement("td");
                 tdQuestions.textContent = `答对 ${row.answered_question_count || 0}，作答 ${row.question_attempts || 0}，错 ${row.wrong_attempts || 0}`;
                 tr.appendChild(tdQuestions);
@@ -1903,12 +1928,60 @@
         progressBox.addEventListener('foldchange', event => {
             if (event.detail) loadTrainingOverview();
         });
-        let trainingRequest;
+        const trainingSearch = document.getElementById('trainingSearch');
+        const trainingSort = document.getElementById('trainingSort');
+        const copyPhones = document.getElementById('copyTrainingPhones');
+        const trainingMatches = document.getElementById('trainingMatches');
+        const trainingFilter = document.getElementById('trainingRecruitFilter');
+        const trainingStates = {all:'全部',completed:'已完成',learning:'学习中',not_started:'未开始',incomplete:'未完成'};
+        function trainingQuery() {
+            const query = new URLSearchParams({status:trainingStatusFilter,sort:trainingSort.value});
+            if (trainingFilter.value) query.set('recruit_id',trainingFilter.value);
+            return query;
+        }
+        function fetchTraining(query,signal) {
+            // Keep phone numbers and names out of the URL and access logs.
+            const q = trainingSearch.value.trim();
+            const options = {signal,cache:'no-store'};
+            if (q) Object.assign(options, {
+                method:'POST',headers:{'X-CSRF-Token':getCsrf()},body:new URLSearchParams({q})
+            });
+            return fetch('/api/admin/training/overview?' + query,options);
+        }
+        let trainingRequest, searchTimer;
+        trainingSearch.addEventListener('input', () => {
+            clearTimeout(searchTimer);
+            trainingRequest?.abort();
+            copyPhones.disabled = true;
+            searchTimer = setTimeout(() => loadTrainingOverview(),250);
+        });
+        trainingSort.onchange = () => loadTrainingOverview();
+        copyPhones.onclick = async () => {
+            const query = trainingQuery();
+            if (query.get('status') === 'all') query.set('status','incomplete');
+            query.set('contacts','true');
+            const signal = trainingRequest.signal;
+            copyPhones.disabled = true;
+            try {
+                const res = await fetchTraining(query,signal);
+                if (!res.ok) throw Error();
+                const {phones} = await res.json();
+                if (signal.aborted) return;
+                if (!phones.length) return showToast('没有可复制的手机号','info');
+                await navigator.clipboard.writeText(phones.join('\n'));
+                showToast('已复制 '+phones.length+' 个手机号，已去重','success');
+            } catch {
+                if (!signal.aborted) showToast('复制失败，请检查剪贴板权限后重试','danger');
+            } finally {
+                if (!signal.aborted) copyPhones.disabled = false;
+            }
+        };
         async function loadTrainingOverview(page=1) {
             const tbody = document.querySelector("#trainingTable tbody");
             const emptyEl = document.getElementById("trainingEmpty");
-            const filter = document.getElementById("trainingRecruitFilter");
-            if (!tbody || !emptyEl || !filter) return;
+            clearTimeout(searchTimer);
+            copyPhones.disabled = true;
+            trainingMatches.textContent = '正在加载进度…';
 
             tbody.textContent = "";
             emptyEl.style.display = "none";
@@ -1918,10 +1991,10 @@
             trainingRequest?.abort();
             const request = trainingRequest = new AbortController();
             const expanded = progressBox.classList.contains('is-open');
-            const query = new URLSearchParams({page:expanded ? page : 0, status:trainingStatusFilter});
-            if (filter.value) query.set('recruit_id',filter.value);
+            const query = trainingQuery();
+            query.set('page',expanded ? page : 0);
             try {
-                const res = await fetch('/api/admin/training/overview?' + query, {signal:request.signal});
+                const res = await fetchTraining(query,request.signal);
                 if (!res.ok) throw Error('加载培训进度失败');
                 const result = await res.json();
                 if (request.signal.aborted) return;
@@ -1932,63 +2005,86 @@
                 document.getElementById("trainingNotStarted").textContent = summary.not_started || 0;
                 document.getElementById("trainingRate").textContent = `${summary.completion_rate || 0}%`;
 
+                document.getElementById('trainingGauge').value = summary.completion_rate || 0;
+                videoBox.dataset.summary = (trainingFilter.value ? '所选招募 · ' : '新招募默认 · ') + result.video_name;
+                questionBox.dataset.summary = result.question_count + ' 道题';
+                for (const box of [videoBox,questionBox,progressBox]) box.dispatchEvent(new Event('foldrefresh'));
                 if (!expanded || !progressBox.classList.contains('is-open')) return;
+                copyPhones.disabled = !result.unfinished;
+                copyPhones.textContent = '复制' + (['learning','not_started'].includes(trainingStatusFilter)
+                    ? trainingStates[trainingStatusFilter] : '未完成') + '手机号';
+                trainingMatches.textContent = trainingStates[trainingStatusFilter] + ' · 共 ' + result.matched + ' 条' +
+                    (copyPhones.disabled ? '' : '　复制范围为当前筛选下所有页的未完成学员，手机号自动去重');
                 pager.append(kw.pager(result.page,result.page_size,result.matched,loadTrainingOverview));
                 trainingOverviewRows = result.data || [];
                 renderTrainingOverviewRows();
             } catch (err) {
                 if (request.signal.aborted) return;
+                for (const id of ['trainingTotal','trainingCompleted','trainingLearning','trainingNotStarted','trainingRate']) {
+                    document.getElementById(id).textContent = '—';
+                }
+                document.getElementById('trainingGauge').value = 0;
+                progressBox.dispatchEvent(new Event('foldrefresh'));
+                trainingMatches.textContent = '加载失败，请刷新重试';
                 console.error("加载培训进度失败:", err);
                 showToast("加载培训进度失败", "danger");
             }
         }
 
+        let recruitRequest;
         async function loadRecruitList() {
+            const refresh = document.getElementById('examRefresh');
+            const empty = document.getElementById('examEmpty');
+            recruitRequest?.abort();
+            const request = recruitRequest = new AbortController();
+            refresh.disabled = true;
             try {
-                const res = await fetch("/api/recruit/admin-list");
-                if (!res.ok) {
-                    showToast("加载失败，请重新登录", 'danger');
-                    return;
-                }
+                const res = await fetch("/api/recruit/admin-list", {signal:request.signal});
+                if (!res.ok) throw Error('加载招募失败');
                 const list = await res.json();
+                if (request.signal.aborted) return;
                 window.latestRecruitList = list;
                 refreshTrainingRecruitFilter(list);
                 renderRecruitList(list);
             } catch (err) {
+                if (request.signal.aborted) return;
                 console.error(err);
-                showToast("加载招募失败", "danger");
+                empty.hidden = false;
+                empty.textContent = '加载失败，请刷新重试';
+                document.getElementById('examSummary').textContent = '刷新失败';
+                showToast("加载招募失败，请检查网络或重新登录", "danger");
+            } finally {
+                if (!request.signal.aborted) refresh.disabled = false;
             }
         }
         function renderRecruitList(list) {
             try {
+                const hasExams = list.length > 0;
                 list = filterExams(list);
-
+                const empty = document.getElementById('examEmpty');
+                empty.hidden = list.length > 0;
+                empty.textContent = !hasExams ? '还没有招募，点击「发布新招募」创建第一场考试。'
+                    : document.getElementById('examReset').hidden ? '暂无当前考试，可切换至「已归档」查看历史招募。'
+                    : '没有符合条件的招募，请调整筛选条件或点击「重置」。';
                 const tbody = document.querySelector("#recruitTable tbody");
-                tbody.innerHTML = "";
-
+                tbody.replaceChildren();
                 list.forEach(item => {
                     const tr = document.createElement("tr");
-
                     const tdExam = document.createElement("td");
                     tdExam.textContent = item.exam_name;
                     tdExam.className = 'fw-bold';
                     tr.appendChild(tdExam);
 
-                    const tdNeed = document.createElement("td");
-                    tdNeed.textContent = item.need_num;
-                    tdNeed.dataset.label = '招募';
-                    tr.appendChild(tdNeed);
-
                     const tdReg = document.createElement("td");
                     const fillRatio = item.need_num > 0 ? (item.registered / item.need_num * 100) : 0;
-                    const barColor = fillRatio >= 100 ? 'bg-danger' : fillRatio >= 80 ? 'bg-warning' : 'bg-success';
-                    tdReg.innerHTML = `
-                        <div class="d-flex align-items-center gap-2">
-                            <span>${item.registered}/${item.need_num}</span>
-                            <div class="progress flex-grow-1" style="height:6px; max-width:80px;">
-                                <div class="progress-bar ${barColor}" style="width:${Math.min(fillRatio, 100)}%"></div>
-                            </div>
-                        </div>`;
+                    tdReg.dataset.label = '已报名 / 计划';
+                    const count = document.createElement('span');
+                    count.textContent = item.registered + ' / ' + item.need_num;
+                    const bar = document.createElement('progress');
+                    bar.max = 100;
+                    bar.value = Math.min(fillRatio,100);
+                    bar.setAttribute('aria-label','报名进度');
+                    tdReg.append(count,bar);
                     tr.appendChild(tdReg);
 
                     const tdEnd = document.createElement("td");
@@ -2012,12 +2108,23 @@
                     tr.appendChild(tdStatus);
 
                     const tdTraining = document.createElement("td");
-                    const trainingBadge = document.createElement("span");
-                    trainingBadge.className = item.training_required === false
-                        ? "badge bg-secondary bg-opacity-10 text-secondary px-3 py-2"
-                        : "badge bg-primary bg-opacity-10 text-primary px-3 py-2";
-                    trainingBadge.textContent = item.training_required === false ? "不要求" : "要求";
-                    tdTraining.appendChild(trainingBadge);
+                    if (item.training_required === false) {
+                        tdTraining.textContent = '不要求';
+                    } else {
+                        const progress = document.createElement('button');
+                        progress.type = 'button';
+                        progress.className = 'btn btn-sm btn-light';
+                        progress.textContent = '看进度';
+                        progress.setAttribute('aria-label', '查看「' + item.exam_name + '」培训进度');
+                        progress.onclick = () => {
+                            trainingFilter.value = item.id;
+                            trainingSearch.value = '';
+                            trainingStatusFilter = 'all';
+                            bootstrap.Tab.getOrCreateInstance(document.getElementById('training-tab')).show();
+                            window.scrollTo(0,0);
+                        };
+                        tdTraining.append(progress);
+                    }
                     tdTraining.dataset.label = '培训';
                     tr.appendChild(tdTraining);
 
@@ -2139,11 +2246,13 @@
                 e.target.reset();
                 publishSelections = {};
                 publishPicker.clear();
+                publishTreeRequest?.abort();
                 publishTreeReady = false;
                 updatePublishCount();
-                document.getElementById("publishBox").dispatchEvent(new Event("foldclose"));
-                document.getElementById("examSummary").dispatchEvent(new Event("foldopen", {bubbles:true}));
-                loadRecruitList();
+                document.getElementById('publishClassroomTree').replaceChildren();
+                setPublishOpen(false);
+                resetExamFilters();
+                await loadRecruitList();
             } catch (err) {
                 showToast("发布失败，请重试", 'danger');
             } finally {
@@ -2153,25 +2262,45 @@
             }
         });
 
+        const videoBox = document.querySelector('[data-fold="videos"]');
+        const questionBox = document.querySelector('[data-fold="questions"]');
+        let pendingQuestions;
+        function trainingQuestions() {
+            return pendingQuestions ??= kw.api('/api/admin/training/questions').finally(()=>{ pendingQuestions = null; });
+        }
+        function loadTrainingConfig(box) {
+            if (!box.classList.contains('is-open')) return;
+            if (box === videoBox) loadTutorial(undefined,trainingQuestions());
+            else loadTrainingQuestions(trainingQuestions());
+        }
+        for (const box of [videoBox,questionBox]) {
+            box.addEventListener('foldchange', () => loadTrainingConfig(box));
+        }
         document.getElementById('training-tab')?.addEventListener('shown.bs.tab', () => {
             loadTrainingOverview();
-            const questions = kw.api('/api/admin/training/questions');
-            loadTrainingQuestions(questions);
-            loadTutorial(undefined,questions);
+            loadTrainingConfig(videoBox);
+            loadTrainingConfig(questionBox);
         });
-        document.getElementById('trainingRecruitFilter')?.addEventListener('change', () => loadTrainingOverview());
+        trainingFilter.addEventListener('change', () => {
+            trainingSearch.value = '';
+            trainingStatusFilter = 'all';
+            loadTrainingOverview();
+            loadTrainingConfig(videoBox);
+        });
         document.getElementById('refreshTrainingBtn')?.addEventListener('click', () => loadTrainingOverview());
         document.getElementById('trainingQuestionForm')?.addEventListener('submit', saveTrainingQuestion);
         document.getElementById('resetTrainingQuestionFormBtn')?.addEventListener('click', resetTrainingQuestionForm);
         document.getElementById('cancelTrainingQuestionEditBtn')?.addEventListener('click', resetTrainingQuestionForm);
         document.querySelectorAll("[data-training-status-filter]").forEach(btn => {
             btn.addEventListener("click", () => {
-                trainingStatusFilter = btn.dataset.trainingStatusFilter || "all";
-                loadTrainingOverview();
+                const status = btn.dataset.trainingStatusFilter;
+                trainingStatusFilter = status === 'incomplete' && trainingStatusFilter === status ? 'all' : status;
+                if (btn.classList.contains('training-summary-card')) trainingSearch.value = '';
+                if (progressBox.classList.contains('is-open')) loadTrainingOverview();
+                else progressBox.dispatchEvent(new Event('foldopen'));
             });
         });
-        // 页面加载时获取列表
-        loadRecruitList();
+
 
 
 
@@ -3916,20 +4045,42 @@ function syncZoneChoice(zone, rooms) {
 }
 
 let publishTreeReady = false;
+let publishTreeRequest;
 const publishBox = document.getElementById('publishBox');
-publishBox.addEventListener('foldchange', event => {
-    if (event.detail && !publishTreeReady) loadPublishClassroomTree();
+const publishToggle = document.getElementById('publishToggle');
+const publishForm = document.getElementById('addRecruitForm');
+function hasPublishDraft() {
+    return Boolean(publishForm.elements.exam_name.value || publishForm.elements.need_num.value ||
+        publishForm.elements.qq_group.value || publishPicker.input.value || Object.keys(publishSelections).length ||
+        publishForm.elements.has_floor_supervisors.checked || !publishForm.elements.training_required.checked);
+}
+function setPublishOpen(open) {
+    publishBox.hidden = !open;
+    publishToggle.setAttribute('aria-expanded',String(open));
+    publishToggle.textContent = open ? '收起表单' : hasPublishDraft() ? '继续填写招募' : '＋ 发布新招募';
+    if (open && !publishTreeReady) loadPublishClassroomTree();
+    const focus = open ? publishForm.elements.exam_name : publishToggle;
+    focus.focus({preventScroll:true});
+    if (open) publishBox.scrollIntoView({block:'start'});
+    else publishToggle.scrollIntoView({block:'nearest'});
+}
+publishToggle.onclick = () => setPublishOpen(publishBox.hidden);
+publishBox.querySelectorAll('[data-close-publish]').forEach(button => {
+    button.onclick = () => setPublishOpen(false);
 });
-if (publishBox.classList.contains('is-open')) loadPublishClassroomTree();
 
 async function loadPublishClassroomTree() {
+    publishTreeRequest?.abort();
+    const request = publishTreeRequest = new AbortController();
+    const container = document.getElementById('publishClassroomTree');
+    container.textContent = '正在加载教室…';
     try {
-        const res = await fetch('/api/classrooms');
+        const res = await fetch('/api/classrooms',{signal:request.signal});
         if (!res.ok) throw Error('加载教室失败');
         const list = await res.json();
+        if (request.signal.aborted) return;
         publishTreeReady = true;
-        const container = document.getElementById('publishClassroomTree');
-        container.innerHTML = '';
+        container.replaceChildren();
 
         if (list.length === 0) {
             container.innerHTML = '<div class="text-muted small py-2">暂无教室数据</div>';
@@ -4111,7 +4262,9 @@ async function loadPublishClassroomTree() {
 
         updatePublishCount();
     } catch (err) {
-        document.getElementById('publishClassroomTree').innerHTML = '<div class="text-danger small">加载教室数据失败</div>';
+        if (request.signal.aborted) return;
+        publishTreeReady = false;
+        container.textContent = '加载教室失败，请收起表单后重新打开。';
     }
 }
 
@@ -4298,9 +4451,9 @@ function getCsrf() {
 
 
     </script>
-    <script src="/static/recruit.js?v=12"></script>
-    <script src="/static/planner.js?v=12"></script>
-    <script src="/static/tutorial.js?v=12"></script>
+    <script src="/static/recruit.js?v=14"></script>
+    <script src="/static/planner.js?v=14"></script>
+    <script src="/static/tutorial.js?v=14"></script>
     <script src="/static/cet-management.js?v=1"></script>
     <script src="/static/graduates.js?v=1"></script>
 </body>

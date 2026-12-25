@@ -9,7 +9,7 @@ async function loadTutorial(previewId, questionRequest) {
         player.style='width:100%;max-height:430px;background:#111;border-radius:10px;margin-bottom:12px';
         const target=select([[0,'新招募默认视频'],...(window.latestRecruitList||[]).map(x=>[x.id,x.exam_name])],()=>{
             source.value=current(); preview();
-        });
+        },trainingFilter.value || '0');
         const current=()=>target.value==='0'?data.default:data.bindings[target.value];
         const source=select(data.videos.map(v=>[v.id,v.id+' · '+v.name]),preview,previewId??current());
         const download=el('a','下载视频','btn btn-sm btn-outline-secondary');
@@ -70,6 +70,7 @@ async function loadTutorial(previewId, questionRequest) {
             if(target.value==='0')data.default=Number(source.value);
             else data.bindings[target.value]=Number(source.value);
             preview();
+            loadTrainingOverview();
         },'primary'),btn('上传 MP4',()=>create(true)),btn('添加外链',()=>create(false)),download);
         tools.append(select([0.5,1,1.25,1.5,2].map(v=>[v,v+' 倍速']),v=>player.playbackRate=Number(v),1),label,
             btn('用当前时间出题',()=>{

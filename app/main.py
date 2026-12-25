@@ -2072,12 +2072,21 @@ async def cancel_reg(
 # 导出 Excel（不变，新增QQ字段导出）
 
 @app.get("/api/admin/training/overview")
+@app.post("/api/admin/training/overview")
 def admin_training_overview(request: Request, recruit_id: int | None = None,
-                            page: int | None = None, status: str = "all", db: Session = Depends(get_db)):
+                            page: int | None = None, status: str = "all", q: str = Form(""),
+                            sort: str = "recent", contacts: bool = False, db: Session = Depends(get_db)):
     check_admin_login(request)
-    if status not in ("all", "completed", "learning", "not_started") or (page is not None and page < 0):
+    if request.method == "POST":
+        check_csrf(request)
+    if (status not in ("all", "completed", "learning", "not_started", "incomplete")
+            or sort not in ("recent", "asc", "desc") or (page is not None and page < 0)):
         raise HTTPException(400, "无效的培训筛选条件")
-    active_question_count = len(get_active_training_questions(db))
+    if contacts and status not in ("incomplete", "learning", "not_started"):
+        raise HTTPException(400, "无效的培训筛选条件")
+    question_count, active_question_count = db.query(
+        func.count(TrainingQuestion.id), func.count(case((TrainingQuestion.is_active.is_(True), 1)))
+    ).one()
     query = (db.query(Registration.id)
              .join(Recruitment, Recruitment.id == Registration.recruitment_id)
              .outerjoin(TrainingProgress, TrainingProgress.registration_id == Registration.id)
@@ -2095,23 +2104,51 @@ def admin_training_overview(request: Request, recruit_id: int | None = None,
         complete = complete & (answered.c.n >= active_question_count)
     state = case(((Registration.quiz_result == "passed") | complete, "completed"),
                  (TrainingProgress.max_watched_seconds > 0, "learning"), else_="not_started")
-    counts = dict(query.with_entities(state, func.count()).group_by(state).all())
+    counts = {} if contacts else dict(query.with_entities(state, func.count()).group_by(state).all())
     total = sum(counts.values())
-    matched = total if status == "all" else counts.get(status, 0)
+    if status == "incomplete":
+        query = query.filter(state != "completed")
+    elif status != "all":
+        query = query.filter(state == status)
+    term = q.strip()
+    if term:
+        query = query.filter(Registration.name.contains(term, autoescape=True)
+                             | Registration.student_id.contains(term, autoescape=True)
+                             | Registration.phone.contains(term, autoescape=True))
+    if contacts:
+        phones = query.with_entities(Registration.phone).filter(Registration.phone != "").distinct()
+        return JSONResponse({"phones": [phone for phone, in phones]}, headers={"Cache-Control": "no-store"})
+    matches = dict(query.with_entities(state, func.count()).group_by(state).all()) if term else counts
+    incomplete = matches.get("learning", 0) + matches.get("not_started", 0)
+    if status == "all":
+        matched = sum(matches.values())
+    elif status == "incomplete":
+        matched = incomplete
+    else:
+        matched = matches.get(status, 0)
     page_size = 30
     summary = {key: counts.get(key, 0) for key in ("completed", "learning", "not_started")}
     summary.update(total=total, completion_rate=round(summary["completed"] / total * 100, 1) if total else 0)
     result = {"summary": summary, "data": []}
     if page is not None:
         page = min(page, max(1, (matched + page_size - 1) // page_size))
-        result.update(page=page, page_size=page_size, matched=matched)
+        video_id = (db.query(Recruitment.tutorial_id).filter_by(id=recruit_id).scalar() if recruit_id
+                    else db.query(Tutorial.id).filter_by(is_default=True).scalar())
+        video = tutorial_info(db, video_id)
+        result.update(page=page, page_size=page_size, matched=matched, question_count=question_count,
+                      unfinished=incomplete if status == "all" else (0 if status == "completed" else matched),
+                      video_name=video["name"] if video["available"] else "未配置视频")
     if not matched or page == 0:
         return result
 
-    if status != "all":
-        query = query.filter(state == status)
-    query = query.with_entities(Registration, Recruitment.exam_name, TrainingProgress).order_by(
-        Registration.create_time.desc(), Registration.id.desc())
+    order = [Registration.create_time.desc(), Registration.id.desc()]
+    if sort != "recent":
+        duration = func.coalesce(func.nullif(TrainingProgress.duration_seconds, 0), TRAINING_VIDEO_DURATION_SECONDS)
+        watched = func.coalesce(TrainingProgress.max_watched_seconds, 0)
+        pct = case((Registration.quiz_result == "passed", 100),
+                   (duration > 0, func.min(100, 100.0 * watched / duration)), else_=0)
+        order.insert(0, pct.asc() if sort == "asc" else pct.desc())
+    query = query.with_entities(Registration, Recruitment.exam_name, TrainingProgress).order_by(*order)
     if page is not None:
         query = query.offset((page - 1) * page_size).limit(page_size)
     records = query.all()

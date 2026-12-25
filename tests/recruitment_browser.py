@@ -37,7 +37,25 @@ def smoke(client):
 
         assert not page.locator('.aur-ball,.aur-toggle,#aur-settings').count()
         assert not page.locator('#addRecruitForm').is_visible()
-        publish = page.locator('[aria-controls="fold-publish"]')
+        panel = page.locator('#recruit-panel')
+        assert panel.locator('.fold-trigger').count() == 1
+        assert panel.locator('[data-fold=exams] #examSearch').is_visible()
+        name = panel.locator('#recruitTable tbody td').first.inner_text()
+        page.fill('#examSearch', '无此考试')
+        assert panel.locator('#examEmpty').is_visible()
+        assert not panel.locator('tbody tr').count()
+        page.locator('#examReset').click()
+        page.fill('#examSearch', name)
+        page.select_option('#examStatus','已归档')
+        assert not panel.locator('tbody tr').count()
+        page.select_option('#examStatus','全部')
+        with page.expect_response('**/api/recruit/admin-list'):
+            page.locator('#examRefresh').click()
+        assert page.input_value('#examSearch') == name
+        assert page.input_value('#examStatus') == '全部'
+        assert panel.locator('tbody tr').count() == 1
+        page.locator('#examReset').click()
+        publish = page.locator('#publishToggle')
         publish.click()
         page.fill('#publishBox [name=exam_name]', '折叠测试')
         publish.click()
@@ -96,7 +114,8 @@ def smoke(client):
         assert response.value.ok
         page.locator('#workspace header button:disabled').wait_for(state='detached')
         click('← 返回')
-        page.locator('#training-tab').click()
+        page.locator('#recruitTable button[aria-label$=培训进度]').first.click()
+        assert page.input_value('#trainingRecruitFilter') == '1'
         # The shared CSS pill must line up with the active tab without a WebGL overlay.
         page.wait_for_function('''() => {
             const nav = document.querySelector('#adminTabs.sliding');
@@ -109,6 +128,28 @@ def smoke(client):
         }''')
         assert page.locator('#adminTabs canvas').count() == 0
         assert page.locator('#training-tab.active').is_visible()
+        page.locator('#trainingTable tbody tr').first.wait_for()
+        assert page.locator('#trainingTotal').inner_text() == '2'
+        assert not page.locator('#videoAdmin video').count()
+        assert page.locator('[aria-controls=fold-questions]').get_attribute('aria-expanded') == 'false'
+        page.locator('[aria-controls=fold-progress]').click()
+        assert page.locator('#trainingRate').is_visible()
+        page.locator('#trainingTotal').click()
+        page.fill('#trainingSearch','赵六')
+        page.wait_for_function("document.querySelectorAll('#trainingTable tbody tr').length===1")
+        assert '赵六' in page.locator('#trainingTable tbody').inner_text()
+        page.locator('#trainingTotal').click()
+        page.wait_for_function("document.querySelectorAll('#trainingTable tbody tr').length===2")
+        page.evaluate("""Object.defineProperty(navigator,'clipboard',{configurable:true,
+            value:{writeText:async value=>window.copiedTraining=value}})""")
+        click('只看未完成')
+        page.locator('#copyTrainingPhones').click()
+        page.wait_for_function("window.copiedTraining?.includes('13000000004')")
+        page.locator('#trainingSort').select_option('asc')
+        page.set_viewport_size({'width':390, 'height':844})
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.set_viewport_size({'width':1430, 'height':900})
+        page.locator('[aria-controls=fold-videos]').click()
         click('上传 MP4')
         page.locator('#entry input[type=file]').set_input_files(sample)
         page.wait_for_function("document.querySelector('#entry [name=duration]').value === '6'")
@@ -146,6 +187,7 @@ def smoke(client):
         assert page.locator('#formClassName').input_value() == room.locator('strong').inner_text()
         page.locator('#classroomModal .btn-close').click()
         page.locator('#classroomModal').wait_for(state='hidden')
+        check_publish_from_history(page, origin)
         check_large_lists(page, origin)
         check_aurora(page, origin)
         assert not errors, errors
@@ -159,6 +201,10 @@ def check_aurora(page, origin):
     page.locator('#recruitTable tbody tr').first.wait_for()
     assert page.locator('#recruitTable tbody tr').first.evaluate(
         "row => getComputedStyle(row).display === 'grid'")
+    page.fill('#examSearch','测试')
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.locator('#examReset').click()
+    assert page.locator('#recruitTable tbody tr').first.locator('td').count() == 7
     page.locator('.aur-mode').select_option('light')
     page.route('**/api/training/status', lambda route: route.fulfill(json={
         'name':'测试', 'student_id':'00000001', 'video_available':False,
@@ -191,7 +237,7 @@ def check_aurora(page, origin):
 def check_first_paint(page, origin):
     # Hold each response independently so a warm cache cannot mask the raw form.
     for path, panel, form, keys in [
-        ('/admin', '#recruit-panel', '#addRecruitForm', ['filters', 'publish', 'exams']),
+        ('/admin', '#recruit-panel', '#addRecruitForm', ['exams']),
         ('/student', '.content-wrapper', '#myRegForm', ['register', 'lookup']),
     ]:
         probe = page.context.browser.new_page(storage_state=page.context.storage_state())
@@ -272,3 +318,24 @@ def check_large_lists(page, origin):
           slots.map(s=>s.firstElementChild.dataset.teacherId).join(',')==='3,2,1,4,5,6' &&
           invigilatorPlan.rows[0].jia.id===3 && invigilatorPlan.rows[0].yi.id===2;
     }""")
+
+def check_publish_from_history(page, origin):
+    page.goto(origin+'/admin')
+    page.locator('#recruitTable tbody tr').first.wait_for()
+    page.fill('#examSearch','历史')
+    page.select_option('#examStatus','已归档')
+    page.locator('#publishToggle').click()
+    page.fill('#publishBox [name=exam_name]', '新增考试')
+    page.fill('#publishBox [name=need_num]', '20')
+    page.fill('#publishBox [name=qq_group]', 'https://qm.qq.com/q/test')
+    page.locator('#publishClassroomTree .classroom-checkbox-publish').first.wait_for(state='attached')
+    page.route('**/api/recruit/add', lambda r:r.fulfill(json={'msg':'发布成功'}))
+    page.route('**/api/recruit/admin-list', lambda r:r.fulfill(json=[
+        {'id':2,'exam_name':'新增考试','status':'进行中','need_num':20,'registered':0}
+    ]))
+    page.locator('#addRecruitForm button[type=submit]').click()
+    page.locator('#recruitTable').get_by_text('新增考试',exact=True).wait_for()
+    assert page.input_value('#examStatus') == page.input_value('#examSearch') == ''
+    assert page.locator('#publishBox').is_hidden()
+    page.unroute('**/api/recruit/add')
+    page.unroute('**/api/recruit/admin-list')

@@ -17,19 +17,13 @@
     const seat = by('toolSeatLabelsForm')?.elements;
     const roster = () => seat.content_mode.value === 'roster';
     const summaries = {
-        filters: () => by('examStatus').selectedOptions[0].text + (by('examSearch').value.trim() ? ' · 已搜索' : ''),
-        publish: () => by('addRecruitForm').elements.exam_name.value.trim() ? '填写中' : '',
         exams: () => by('examSummary').textContent,
         register: () => by('examSelect').selectedOptions[0]?.textContent || '',
         learning: () => '学习进度 ' + by('progressBar').textContent,
         classroomImport: () => by('importFile').files[0]?.name || 'Excel',
 
-        videos: () => {
-            const source = by('videoAdmin').querySelectorAll('select')[1];
-            const video = by('videoAdmin').querySelector('video');
-            return !source ? '' : video.hidden ? '未配置视频' : source.selectedOptions[0]?.text.replace(/^\d+ · /,'') || '未选择视频';
-        },
-        questions: () => by('trainingQuestionTable').tBodies[0].rows.length + ' 道题' +
+        videos: () => document.querySelector('[data-fold="videos"]').dataset.summary || '',
+        questions: () => (document.querySelector('[data-fold="questions"]').dataset.summary || '') +
             (by('trainingQuestionPrompt').value || by('trainingQuestionTrigger').value ? ' · 编辑中' : ''),
         progress: () => by('trainingCompleted').textContent + ' / ' + by('trainingTotal').textContent + ' 人完成',
         layout: () => (roster() ? '带考生信息' : '仅座位编号') + (seat.layout_mode.value==='stack_cut' ? ' · 裁切成叠' : ' · 独立分页'),
@@ -110,6 +104,7 @@
                     (stack.id === 'toolHome' ? content.querySelectorAll('.tool-tile').length + ' 个工具' : '');
                 if (summary.textContent !== next) summary.textContent = next;
             };
+            section.addEventListener('foldrefresh',refresh);
             refresh();
             if (summaries[fold]) {
                 const source = stack.id === 'toolSeatLabelsForm' ? stack : section;

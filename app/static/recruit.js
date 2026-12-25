@@ -247,16 +247,30 @@ const kw = (() => {
 
 function filterExams(list) {
     examMenu.close();
-    const status=kw.by('examStatus').value, q=kw.by('examSearch').value.trim();
-    const rows=list.filter(x=>x.exam_name.includes(q) && (status ? status==='全部'||x.status===status : !x.archived));
+    const status=kw.by('examStatus').value, q=kw.by('examSearch').value.trim().toLowerCase();
+    kw.by('examReset').hidden = !status && !q;
+    const rows=list.filter(x=>x.exam_name.toLowerCase().includes(q) && (status ? status==='全部'||x.status===status : !x.archived));
     const sum=fn=>rows.reduce((s,r)=>s+fn(r),0);
-    kw.by('examSummary').textContent=`${rows.length} 场考试　已报名 ${sum(r=>r.registered)} 人　进行中剩余 ${sum(r=>r.status==='进行中'?r.need_num-r.registered:0)} 个名额`;
+    const scope = (status || '当前考试') + (q ? ' · 搜索结果' : '');
+    kw.by('examSummary').textContent=scope+' '+rows.length+' 场 · 已报名 '+sum(r=>r.registered)+' 人 · 在招剩余 '+
+        sum(r=>r.status==='进行中'?Math.max(0,r.need_num-r.registered):0)+' 个名额';
     return rows;
 }
-for (const id of ['examStatus','examSearch']) kw.by(id).oninput=()=>{
-    kw.by('examSummary').dispatchEvent(new Event('foldopen',{bubbles:true}));
-    renderRecruitList(window.latestRecruitList||[]);
+function applyExamFilters() {
+    if (window.latestRecruitList) renderRecruitList(window.latestRecruitList);
+}
+function resetExamFilters() {
+    kw.by('examSearch').value='';
+    kw.by('examStatus').value='';
+    applyExamFilters();
+}
+kw.by('examSearch').oninput=applyExamFilters;
+kw.by('examStatus').onchange=applyExamFilters;
+kw.by('examReset').onclick=()=>{
+    resetExamFilters();
+    kw.by('examSearch').focus();
 };
+kw.by('examRefresh').onclick=loadRecruitList;
 
 // A single action menu lives outside the scrollable results table. It is
 // removed on dismissal so a refresh cannot act on a stale recruitment row.
@@ -395,6 +409,7 @@ function recruitActions(td,x) {
                 add('end','新截止时间',x.end_time?.replace(' ','T')||'','datetime-local',false);
             }
             if (action==='复制招募') {
+                if (hasPublishDraft() && !confirm('复制招募会覆盖当前未发布的内容，确定继续？')) return;
                 const f=by('addRecruitForm');
                 f.elements.exam_name.value=x.exam_name+'（副本）';
                 f.elements.need_num.value=x.need_num;
@@ -403,11 +418,14 @@ function recruitActions(td,x) {
                 by('publishTrainingRequired').checked=x.training_required;
                 publishPicker.clear();
                 publishSelections=Object.fromEntries(x.classrooms.map(c=>[c.classroom_id,c.exam_mode]));
-                await loadPublishClassroomTree();
-                by('publishBox').dispatchEvent(new Event('foldopen'));
-                by('publishBox').scrollIntoView();
+                updatePublishCount();
+                publishTreeReady=false;
+                setPublishOpen(true);
             }
         } catch(err) { alert(err.message); }
     }
     td.append(btn('名单',()=>kw.roster(x),'primary'),btn('分组',()=>openPlanner(x)),menu);
 }
+
+// Filters and row actions must exist before a cached response can render.
+loadRecruitList();
