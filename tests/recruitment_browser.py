@@ -130,6 +130,20 @@ def smoke(client):
         assert page.locator('#training-tab.active').is_visible()
         page.locator('#trainingTable tbody tr').first.wait_for()
         assert page.locator('#trainingTotal').inner_text() == '2'
+        assert page.locator('#trainingProjectHeading').is_hidden()
+        assert not page.locator('#trainingTable .training-project').count()
+        assert page.locator('.training-stats .card').evaluate_all(
+            'cards=>cards.length===5 && new Set(cards.map(c=>c.offsetHeight)).size===1')
+        assert page.locator('.training-meter').first.evaluate('''line=>{
+            const [bar,label]=[...line.children].map(el=>el.getBoundingClientRect());
+            return bar.right <= label.left && bar.top >= label.top && bar.bottom <= label.bottom;
+        }''')
+        page.select_option('#trainingRecruitFilter','')
+        page.locator('#trainingTable .training-project').first.wait_for()
+        assert page.locator('#trainingProjectHeading').is_visible()
+        page.select_option('#trainingRecruitFilter','1')
+        page.locator('#trainingTable tbody tr').first.wait_for()
+        assert not page.locator('#trainingTable .training-project').count()
         assert not page.locator('#videoAdmin video').count()
         assert page.locator('[aria-controls=fold-questions]').get_attribute('aria-expanded') == 'false'
         page.locator('[aria-controls=fold-progress]').click()

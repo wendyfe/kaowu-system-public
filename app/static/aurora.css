@@ -701,17 +701,45 @@ input:is([type=checkbox],[type=radio]):enabled,.form-check-label[for],label:has(
 
 /* Keep training progress above the configuration panels. */
 .page-admin:has(#training-tab.active,#recruit-tab.active) .aur-hero { padding-block:22px }
-#training-panel .training-rate .card { justify-content:center; background:linear-gradient(120deg,#f9faffec,#ebe3ffb8) }
-#trainingGauge { width:100%; height:6px; accent-color:var(--violet); margin-top:6px }
+#training-panel { --done:#08764f; --learning:#5934cc; --pending:#bc2849 }
+.training-stats { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:16px }
+.training-stats .card { height:100%; justify-content:flex-start; position:relative; font-variant-numeric:tabular-nums }
+.training-stats .training-rate .card { background:linear-gradient(120deg,#f9faffec,#ebe3ffb8) }
+.training-stats .training-rate .training-track { position:absolute; bottom:10px; inset-inline:16px; height:7px }
+.training-track { display:block; height:8px; background:#5842a31a; border-radius:20px; box-shadow:inset 0 1px 2px #382a640f; overflow:hidden }
+.training-track > span { display:block; width:0; height:100%; border-radius:inherit; background:linear-gradient(90deg,var(--tone,#6241db),var(--shine,#ac73ff)) }
+#trainingCompleted, #trainingTable [data-state=completed] { --tone:var(--done); --shine:#2bbb89; --tint:#cef4e5 }
+#trainingLearning, #trainingTable [data-state=learning] { --tone:var(--learning); --shine:#9672ff; --tint:#e5ddff }
+#trainingNotStarted, #trainingTable [data-state=not_started] { --tone:var(--pending); --tint:#ffe1ea }
+.training-stats .fs-4 { color:var(--tone,var(--ink)) }
+.training-state { display:inline-block; border-radius:30px; color:var(--tone); background:var(--tint); padding:4px 10px; font-size:13px; font-weight:650 }
 .training-tools { display:grid; grid-template-columns:minmax(190px,1fr) minmax(160px,220px) auto auto; gap:10px }
 .training-tools > * { min-width:0 }
 #trainingTable th,#trainingTable td { white-space:nowrap }
-#trainingTable .progress { border-radius:10px; background:#7161c21a }
-#trainingTable td:nth-child(4) { min-width:136px }
+#trainingTable td { padding-block:12px; font-variant-numeric:tabular-nums }
+#trainingTable small { display:block; color:var(--muted); font-size:12px; margin-top:3px }
+#trainingTable .training-project { max-width:14em; white-space:normal; overflow-wrap:anywhere }
+.training-progress { min-width:172px; width:22% }
+.training-meter { display:flex; gap:10px; align-items:center; color:var(--tone); font-size:14px }
+.training-meter .training-track { flex:1 }
+.training-meter strong { min-width:5ch; text-align:right }
 #trainingMatches { color:#51486e }
 @media (max-width:991px) {
     .training-tools { grid-template-columns:repeat(2,minmax(0,1fr)) }
-    #training-panel .training-rate { width:100% }
+    .training-stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+    .training-rate { grid-column:1/-1 }
+    #trainingTable,#trainingTable tbody { display:block }
+    #trainingTable thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
+    #trainingTable tbody tr {
+        display:grid; grid-template-columns:minmax(0,1fr) auto; gap:9px; padding:14px;
+        border-radius:18px; border:var(--edge); margin-bottom:12px; background:#ffffffab;
+    }
+    #trainingTable td { padding:0; border:0; font-size:14px; white-space:normal; overflow-wrap:anywhere }
+    #trainingTable td:nth-child(2) { text-align:right }
+    #trainingTable td:nth-child(n+3) { grid-column:1/-1; width:auto; min-width:0; max-width:none }
+    #trainingTable td[data-label] { font-size:13px }
+    #trainingTable td[data-label]::before { content:attr(data-label); color:var(--muted); display:inline-block; width:5em }
+    #trainingTable td[data-label] small { margin-left:5.42em }
 }
 @media (max-width:575px) {
     .training-tools :is(input,select) { grid-column:1/-1 }
