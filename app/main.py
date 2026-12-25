@@ -25,6 +25,9 @@ import random
 import secrets
 import string
 import time
+from threading import Lock
+from starlette.concurrency import run_in_threadpool
+from sqlalchemy import case
 import json
 import tempfile
 import gzip
@@ -628,7 +631,15 @@ def get_client_ip(request: Request) -> str:
 _RATE_LIMITS: dict[str, list[float]] = {}
 _RATE_LIMIT_CLEANUP_AT = 0.0
 
+_rate_lock = Lock()
+
+
 def rate_limit(key: str, max_requests: int = 10, window: int = 60):
+    with _rate_lock:
+        _check_rate_limit(key, max_requests, window)
+
+
+def _check_rate_limit(key: str, max_requests: int, window: int):
     global _RATE_LIMIT_CLEANUP_AT
     now = time.time()
     if now - _RATE_LIMIT_CLEANUP_AT > 60:
@@ -793,36 +804,29 @@ def normalize_qq_group_url(value: str | None) -> str | None:
 
 
 def serialize_recruit_classrooms(recruit_id: int, db: Session) -> list[dict]:
-    """查询某个招募的所有考场配置"""
-    rcs = db.query(RecruitmentClassroom).filter(
-        RecruitmentClassroom.recruitment_id == recruit_id
-    ).order_by(RecruitmentClassroom.exam_number_start).all()
+    return recruit_classrooms_by_exam(db, [recruit_id]).get(recruit_id, [])
 
-    if not rcs:
-        return []
 
-    classroom_ids = [rc.classroom_id for rc in rcs]
-    classrooms = {c.id: c for c in db.query(Classroom).filter(Classroom.id.in_(classroom_ids)).all()}
-    building_ids = {c.building_id for c in classrooms.values()}
-    buildings = {b.id: b.name for b in db.query(Building).filter(Building.id.in_(building_ids)).all()}
-
-    result = []
-    for rc in rcs:
-        cr = classrooms.get(rc.classroom_id)
-        if not cr:
-            continue
+def recruit_classrooms_by_exam(db: Session, ids: list[int]) -> dict[int, list[dict]]:
+    rows = (db.query(RecruitmentClassroom, Classroom.name, Building.name)
+            .join(Classroom, Classroom.id == RecruitmentClassroom.classroom_id)
+            .outerjoin(Building, Building.id == Classroom.building_id)
+            .filter(RecruitmentClassroom.recruitment_id.in_(ids))
+            .order_by(RecruitmentClassroom.recruitment_id, RecruitmentClassroom.exam_number_start))
+    result = {}
+    for rc, room_name, building_name in rows:
         exam_numbers = []
         if rc.exam_mode == "double":
             exam_numbers = [rc.exam_number_start, rc.exam_number_start + 1]
         else:
             exam_numbers = [rc.exam_number_start]
 
-        result.append({
+        result.setdefault(rc.recruitment_id, []).append({
             "id": rc.id,
             "recruitment_id": rc.recruitment_id,
             "classroom_id": rc.classroom_id,
-            "classroom_name": cr.name,
-            "building_name": buildings.get(cr.building_id, ""),
+            "classroom_name": room_name,
+            "building_name": building_name or "",
             "exam_mode": rc.exam_mode,
             "exam_number_start": rc.exam_number_start,
             "exam_numbers": exam_numbers,
@@ -1672,7 +1676,7 @@ async def get_recruit_list(db: Session = Depends(get_db)):
 
 # 管理员招募列表
 @app.get("/api/recruit/admin-list")
-async def get_admin_recruit_list(request: Request, db: Session = Depends(get_db)):
+def get_admin_recruit_list(request: Request, db: Session = Depends(get_db)):
     check_admin_login(request)
     recruits = db.query(Recruitment).order_by(Recruitment.archived, Recruitment.id.desc()).all()
     if not recruits:
@@ -1684,13 +1688,14 @@ async def get_admin_recruit_list(request: Request, db: Session = Depends(get_db)
         .group_by(Registration.recruitment_id)
         .all()
     )
+    by_exam = recruit_classrooms_by_exam(db, recruit_ids)
     now = now_beijing()
     result = []
     for r in recruits:
         count_val = counts.get(r.id, 0)
         status = ("已归档" if r.archived else "已截止" if r.end_time and now > r.end_time
                   else "已满员" if count_val >= r.need_num else "已关闭" if not r.is_active else "进行中")
-        classrooms_info = serialize_recruit_classrooms(r.id, db)
+        classrooms_info = by_exam.get(r.id, [])
         total_exam_rooms = sum(len(c["exam_numbers"]) for c in classrooms_info)
         result.append({
             "id": r.id,
@@ -1709,7 +1714,7 @@ async def get_admin_recruit_list(request: Request, db: Session = Depends(get_db)
 
 # 查看报名名单（管理端页面内查看）
 @app.get("/api/recruit/{recruit_id}/registrations")
-async def view_registrations(request: Request, recruit_id: int, db: Session = Depends(get_db)):
+def view_registrations(request: Request, recruit_id: int, db: Session = Depends(get_db)):
     check_admin_login(request)
     recruit = db.query(Recruitment).filter(Recruitment.id == recruit_id).first()
     if not recruit:
@@ -2067,59 +2072,52 @@ async def cancel_reg(
 # 导出 Excel（不变，新增QQ字段导出）
 
 @app.get("/api/admin/training/overview")
-async def admin_training_overview(request: Request, recruit_id: int | None = None, db: Session = Depends(get_db)):
+def admin_training_overview(request: Request, recruit_id: int | None = None,
+                            page: int | None = None, status: str = "all", db: Session = Depends(get_db)):
     check_admin_login(request)
-    reg_query = db.query(Registration)
-    if recruit_id:
-        recruit = db.query(Recruitment).filter(Recruitment.id == recruit_id).first()
-        if not recruit or not recruit.training_required:
-            return {
-                "summary": {
-                    "total": 0,
-                    "completed": 0,
-                    "learning": 0,
-                    "not_started": 0,
-                    "completion_rate": 0,
-                },
-                "data": [],
-            }
-        reg_query = reg_query.filter(Registration.recruitment_id == recruit_id)
-    else:
-        training_recruit_ids = [
-            r.id for r in db.query(Recruitment.id).filter(Recruitment.training_required == True).all()
-        ]
-        if not training_recruit_ids:
-            return {
-                "summary": {
-                    "total": 0,
-                    "completed": 0,
-                    "learning": 0,
-                    "not_started": 0,
-                    "completion_rate": 0,
-                },
-                "data": [],
-            }
-        reg_query = reg_query.filter(Registration.recruitment_id.in_(training_recruit_ids))
-    regs = reg_query.order_by(Registration.create_time.desc()).all()
-
-    recruit_ids = list({r.recruitment_id for r in regs})
-    recruit_map = {
-        r.id: r.exam_name
-        for r in db.query(Recruitment).filter(Recruitment.id.in_(recruit_ids)).all()
-    } if recruit_ids else {}
-    progress_map = {
-        p.registration_id: p
-        for p in db.query(TrainingProgress).filter(
-            TrainingProgress.registration_id.in_([r.id for r in regs])
-        ).all()
-    } if regs else {}
-    question_stats = get_training_question_stats([r.id for r in regs], db)
+    if status not in ("all", "completed", "learning", "not_started") or (page is not None and page < 0):
+        raise HTTPException(400, "无效的培训筛选条件")
     active_question_count = len(get_active_training_questions(db))
+    query = (db.query(Registration.id)
+             .join(Recruitment, Recruitment.id == Registration.recruitment_id)
+             .outerjoin(TrainingProgress, TrainingProgress.registration_id == Registration.id)
+             .filter(Recruitment.training_required.is_(True)))
+    if recruit_id:
+        query = query.filter(Registration.recruitment_id == recruit_id)
+    complete = TrainingProgress.is_completed.is_(True)
+    if active_question_count:
+        # Same distinct correct answers as get_training_question_stats.
+        attempts = TrainingQuestionAttempt
+        answered = (db.query(attempts.registration_id,
+                             func.count(func.distinct(attempts.question_id)).label("n"))
+                    .filter(attempts.is_correct.is_(True)).group_by(attempts.registration_id).subquery())
+        query = query.outerjoin(answered, answered.c.registration_id == Registration.id)
+        complete = complete & (answered.c.n >= active_question_count)
+    state = case(((Registration.quiz_result == "passed") | complete, "completed"),
+                 (TrainingProgress.max_watched_seconds > 0, "learning"), else_="not_started")
+    counts = dict(query.with_entities(state, func.count()).group_by(state).all())
+    total = sum(counts.values())
+    matched = total if status == "all" else counts.get(status, 0)
+    page_size = 30
+    summary = {key: counts.get(key, 0) for key in ("completed", "learning", "not_started")}
+    summary.update(total=total, completion_rate=round(summary["completed"] / total * 100, 1) if total else 0)
+    result = {"summary": summary, "data": []}
+    if page is not None:
+        page = min(page, max(1, (matched + page_size - 1) // page_size))
+        result.update(page=page, page_size=page_size, matched=matched)
+    if not matched or page == 0:
+        return result
 
-    rows = []
-    completed = learning = not_started = 0
-    for reg in regs:
-        training = serialize_training_progress(progress_map.get(reg.id))
+    if status != "all":
+        query = query.filter(state == status)
+    query = query.with_entities(Registration, Recruitment.exam_name, TrainingProgress).order_by(
+        Registration.create_time.desc(), Registration.id.desc())
+    if page is not None:
+        query = query.offset((page - 1) * page_size).limit(page_size)
+    records = query.all()
+    question_stats = get_training_question_stats([reg.id for reg, _, _ in records], db)
+    for reg, exam_name, progress in records:
+        training = serialize_training_progress(progress)
         if reg.quiz_result == "passed":
             training.update(is_completed=True, training_status="答题通过，免看视频", progress_pct=100)
         q_stats = question_stats.get(reg.id, {})
@@ -2127,36 +2125,20 @@ async def admin_training_overview(request: Request, recruit_id: int | None = Non
             training["is_completed"] = False
             training["training_status"] = "学习中" if training["max_watched_seconds"] > 0 else "未开始"
             training["completed_at"] = ""
-        if training["is_completed"]:
-            completed += 1
-        elif training["max_watched_seconds"] > 0:
-            learning += 1
-        else:
-            not_started += 1
-        rows.append({
+        result["data"].append({
             "registration_id": reg.id,
             "student_id": reg.student_id,
             "name": reg.name,
             "phone": reg.phone,
             "recruit_id": reg.recruitment_id,
-            "recruit_name": recruit_map.get(reg.recruitment_id, ""),
+            "recruit_name": exam_name,
             "answered_question_count": q_stats.get("answered_question_count", 0),
             "question_attempts": q_stats.get("question_attempts", 0),
             "wrong_attempts": q_stats.get("wrong_attempts", 0),
             **training,
         })
 
-    total = len(rows)
-    return {
-        "summary": {
-            "total": total,
-            "completed": completed,
-            "learning": learning,
-            "not_started": not_started,
-            "completion_rate": round(completed / total * 100, 1) if total else 0,
-        },
-        "data": rows,
-    }
+    return result
 
 
 @app.get("/api/admin/training/questions")
@@ -2616,13 +2598,21 @@ async def tool_backup_status(request: Request):
     return _backup_status_payload()
 
 
+_backup_lock = Lock()
+
+
 @app.post("/api/tools/backup")
-async def tool_backup_now(request: Request):
+def tool_backup_now(request: Request):
     check_admin_login(request)
     check_csrf(request)
     check_tools_unlocked(request)
     rate_limit(f"tool_backup_{get_client_ip(request)}", max_requests=3, window=300)
-    return _run_database_backup()
+    if not _backup_lock.acquire(blocking=False):
+        raise HTTPException(409, "备份正在进行，请稍后重试")
+    try:
+        return _run_database_backup()
+    finally:
+        _backup_lock.release()
 
 
 def _download_response(output: BytesIO, filename_utf8: str, filename_ascii: str, media_type: str):
@@ -3151,7 +3141,7 @@ async def cet_pass_rate_majors(
 
 
 @app.post("/api/tools/cet-pass-rate/analyze")
-async def cet_pass_rate_analyze(
+def cet_pass_rate_analyze(
     request: Request,
     grade_name: str = Form(...),
     education_level: str = Form("all"),
@@ -3180,7 +3170,7 @@ async def cet_pass_rate_analyze(
 
 
 @app.post("/api/tools/cet-pass-rate/export")
-async def cet_pass_rate_export(
+def cet_pass_rate_export(
     request: Request,
     grade_name: str = Form(...),
     education_level: str = Form("all"),
@@ -3214,7 +3204,7 @@ async def cet_pass_rate_export(
 
 
 @app.post("/api/tools/cet-single-exam/analyze")
-async def cet_single_exam_analyze(
+def cet_single_exam_analyze(
     request: Request,
     batch_id: int = Form(...),
     db: Session = Depends(get_db),
@@ -3228,7 +3218,7 @@ async def cet_single_exam_analyze(
 
 
 @app.post("/api/tools/cet-single-exam/export")
-async def cet_single_exam_export(
+def cet_single_exam_export(
     request: Request,
     batch_id: int = Form(...),
     db: Session = Depends(get_db),
@@ -3247,7 +3237,7 @@ async def cet_single_exam_export(
 
 
 @app.post("/api/tools/cet-scores/{batch_id}/export")
-async def cet_score_batch_export(
+def cet_score_batch_export(
     batch_id: int,
     request: Request,
     db: Session = Depends(get_db),
@@ -3324,7 +3314,7 @@ async def cet_student_query(request: Request, id_card: str, db: Session = Depend
 
 
 @app.post("/api/tools/invigilator-assign")
-async def tool_invigilator_assign(
+def tool_invigilator_assign(
     request: Request,
     teachers_file: UploadFile = File(...),
     rooms_file: UploadFile = File(...),
@@ -3338,8 +3328,8 @@ async def tool_invigilator_assign(
     _ensure_filename(rooms_file.filename, (".xlsx", ".xls"), "考场表")
     try:
         output = assign_invigilators(
-            await teachers_file.read(),
-            await rooms_file.read(),
+            teachers_file.file.read(),
+            rooms_file.file.read(),
             room_count,
         )
     except Exception as e:
@@ -3353,7 +3343,7 @@ async def tool_invigilator_assign(
 
 
 @app.post("/api/tools/invigilator-plan")
-async def tool_invigilator_plan(
+def tool_invigilator_plan(
     request: Request,
     teachers_file: UploadFile = File(...),
     rooms_file: UploadFile = File(...),
@@ -3367,8 +3357,8 @@ async def tool_invigilator_plan(
     _ensure_filename(rooms_file.filename, (".xlsx", ".xls"), "考场表")
     try:
         return create_invigilator_plan(
-            await teachers_file.read(),
-            await rooms_file.read(),
+            teachers_file.file.read(),
+            rooms_file.file.read(),
             room_count,
         )
     except Exception as e:
@@ -3386,7 +3376,7 @@ async def tool_invigilator_export(request: Request):
         rows = payload.get("rows") if isinstance(payload, dict) else None
         if not isinstance(rows, list) or not rows:
             raise ValueError("缺少分配结果")
-        output = export_invigilator_final(rows)
+        output = await run_in_threadpool(export_invigilator_final, rows)
     except Exception as e:
         raise HTTPException(400, f"导出最终分配表失败：{str(e)}")
     return _download_response(
@@ -3446,7 +3436,7 @@ async def invigilator_template(request: Request, template_type: str):
 
 
 @app.post("/api/tools/seat-labels")
-async def tool_seat_labels(
+def tool_seat_labels(
     request: Request,
     content_mode: str = Form("numbers"),
     layout_mode: str = Form("stack_cut"),
@@ -3470,7 +3460,7 @@ async def tool_seat_labels(
         roster_precheck = None
         if content_mode == "roster":
             _ensure_filename(roster_file.filename if roster_file else None, (".xlsx", ".xls"), "名单")
-            file_bytes = await roster_file.read()
+            file_bytes = roster_file.file.read()
             roster_precheck = prepare_seat_roster(file_bytes, id_column, num_seats, exam_badge)
             if not roster_precheck["ok"]:
                 raise HTTPException(400, "名单预检未通过，请先修正错误")
@@ -3500,21 +3490,21 @@ async def tool_seat_labels(
 
 
 @app.post("/api/tools/seat-labels/columns")
-async def tool_seat_label_columns(request: Request, roster_file: UploadFile = File(...)):
+def tool_seat_label_columns(request: Request, roster_file: UploadFile = File(...)):
     check_admin_login(request)
     check_csrf(request)
     check_tools_unlocked(request)
     rate_limit(f"tool_seat_label_columns_{get_client_ip(request)}", max_requests=20, window=60)
     _ensure_filename(roster_file.filename, (".xlsx", ".xls"), "名单")
     try:
-        columns = get_seat_label_columns(await roster_file.read())
+        columns = get_seat_label_columns(roster_file.file.read())
     except Exception as e:
         raise HTTPException(400, f"读取名单表头失败：{str(e)}")
     return {"columns": columns}
 
 
 @app.post("/api/tools/seat-labels/precheck")
-async def tool_seat_label_precheck(
+def tool_seat_label_precheck(
     request: Request,
     id_column: str = Form(...),
     num_seats: int = Form(30),
@@ -3527,7 +3517,7 @@ async def tool_seat_label_precheck(
     rate_limit(f"tool_seat_label_precheck_{get_client_ip(request)}", max_requests=10, window=60)
     _ensure_filename(roster_file.filename, (".xlsx", ".xls"), "名单")
     try:
-        precheck = prepare_seat_roster(await roster_file.read(), id_column, num_seats, exam_badge)
+        precheck = prepare_seat_roster(roster_file.file.read(), id_column, num_seats, exam_badge)
     except Exception as e:
         raise HTTPException(400, f"名单预检失败：{str(e)}")
     safe_precheck = dict(precheck)
@@ -3537,7 +3527,7 @@ async def tool_seat_label_precheck(
 
 
 @app.post("/api/tools/seat-labels/precheck-report")
-async def tool_seat_label_precheck_report(
+def tool_seat_label_precheck_report(
     request: Request,
     id_column: str = Form(...),
     num_seats: int = Form(30),
@@ -3550,7 +3540,7 @@ async def tool_seat_label_precheck_report(
     rate_limit(f"tool_seat_label_report_{get_client_ip(request)}", max_requests=10, window=60)
     _ensure_filename(roster_file.filename, (".xlsx", ".xls"), "名单")
     try:
-        precheck = prepare_seat_roster(await roster_file.read(), id_column, num_seats, exam_badge)
+        precheck = prepare_seat_roster(roster_file.file.read(), id_column, num_seats, exam_badge)
         output = generate_seat_label_precheck_report(precheck)
     except Exception as e:
         raise HTTPException(400, f"生成预检报告失败：{str(e)}")
@@ -3563,7 +3553,7 @@ async def tool_seat_label_precheck_report(
 
 
 @app.get("/api/tools/seat-labels/template")
-async def tool_seat_label_template(request: Request):
+def tool_seat_label_template(request: Request):
     check_admin_login(request)
     check_tools_unlocked(request)
     df = pd.DataFrame({
@@ -3598,14 +3588,14 @@ async def tool_seat_label_template(request: Request):
 
 
 @app.post("/api/tools/merge-workbook")
-async def tool_merge_workbook(request: Request, workbook_file: UploadFile = File(...)):
+def tool_merge_workbook(request: Request, workbook_file: UploadFile = File(...)):
     check_admin_login(request)
     check_csrf(request)
     check_tools_unlocked(request)
     rate_limit(f"tool_merge_workbook_{get_client_ip(request)}", max_requests=10, window=60)
     _ensure_filename(workbook_file.filename, (".xlsx", ".xlsm"), "工作簿")
     try:
-        output = merge_excel_sheets(await workbook_file.read())
+        output = merge_excel_sheets(workbook_file.file.read())
     except Exception as e:
         raise HTTPException(400, f"工作簿合并失败：{str(e)}")
     return _download_response(
@@ -3617,14 +3607,14 @@ async def tool_merge_workbook(request: Request, workbook_file: UploadFile = File
 
 
 @app.post("/api/tools/staff-roster-clean")
-async def tool_staff_roster_clean(request: Request, staff_file: UploadFile = File(...)):
+def tool_staff_roster_clean(request: Request, staff_file: UploadFile = File(...)):
     check_admin_login(request)
     check_csrf(request)
     check_tools_unlocked(request)
     rate_limit(f"tool_staff_roster_clean_{get_client_ip(request)}", max_requests=10, window=60)
     _ensure_filename(staff_file.filename, (".xlsx", ".xls"), "教职工信息表")
     try:
-        output = clean_staff_roster(await staff_file.read())
+        output = clean_staff_roster(staff_file.file.read())
     except Exception as e:
         raise HTTPException(400, f"教职工信息表清洗失败：{str(e)}")
     return _download_response(
@@ -3636,7 +3626,7 @@ async def tool_staff_roster_clean(request: Request, staff_file: UploadFile = Fil
 
 
 @app.post("/api/tools/cet-pass-rate")
-async def tool_cet_pass_rate(
+def tool_cet_pass_rate(
     request: Request,
     graduate_files: list[UploadFile] = File(...),
     cet4_files: list[UploadFile] = File(...),
@@ -3655,17 +3645,17 @@ async def tool_cet_pass_rate(
         _ensure_filename(file.filename, (".dbf",), "六级成绩")
 
     try:
-        graduate_payloads = [(file.filename or "毕业生届别.xlsx", await file.read()) for file in graduate_files]
+        graduate_payloads = [(file.filename or "毕业生届别.xlsx", file.file.read()) for file in graduate_files]
         with tempfile.TemporaryDirectory(prefix="kaowu_tools_") as tmpdir:
             cet4_paths = []
             cet6_paths = []
             for index, file in enumerate(cet4_files, start=1):
                 path = Path(tmpdir) / f"cet4_{index}.dbf"
-                path.write_bytes(await file.read())
+                path.write_bytes(file.file.read())
                 cet4_paths.append(str(path))
             for index, file in enumerate(cet6_files, start=1):
                 path = Path(tmpdir) / f"cet6_{index}.dbf"
-                path.write_bytes(await file.read())
+                path.write_bytes(file.file.read())
                 cet6_paths.append(str(path))
             output = calculate_cet_pass_rates(graduate_payloads, cet4_paths, cet6_paths)
     except Exception as e:
@@ -3769,7 +3759,7 @@ async def get_buildings(db: Session = Depends(get_db)):
 
 
 @app.get("/api/classrooms")
-async def get_classrooms(building_id: int = None, include_disabled: bool = False, db: Session = Depends(get_db)):
+def get_classrooms(building_id: int = None, include_disabled: bool = False, db: Session = Depends(get_db)):
     """获取教室列表，可按教学楼筛选"""
     query = db.query(Classroom)
     if building_id:
@@ -3942,7 +3932,7 @@ async def get_recruit_classrooms(request: Request, recruit_id: int, db: Session 
 
 
 @app.get("/api/recruit/{recruit_id}/manual-grouping-data")
-async def get_manual_grouping_data(request: Request, recruit_id: int, db: Session = Depends(get_db)):
+def get_manual_grouping_data(request: Request, recruit_id: int, db: Session = Depends(get_db)):
     check_admin_login(request)
     return grouping_snapshot(db, recruit_id)
 

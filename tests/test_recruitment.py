@@ -140,3 +140,29 @@ with m.SessionLocal() as db:
     assert db.query(m.Registration).count()==2
     assert '王五' in m.build_grouping_result_rows(1,db)[0]['布置分组']
 """],check=True)
+
+    # Use a separate exam so pagination cannot change the grouping fixtures above.
+    with m.SessionLocal() as db:
+        db.add(m.Recruitment(id=2, exam_name='分页测试', need_num=65, training_required=True))
+        db.add_all(m.Registration(id=100+i, recruitment_id=2, name=f'学员{i}', student_id=f'{i:08}',
+                                  phone='13000000000', qq='10000', ip_address='127.0.0.1',
+                                  quiz_result='passed' if i == 0 else None) for i in range(65))
+        db.add(m.TrainingQuestion(id=100, prompt='测试', options_json='["A","B"]'))
+        db.add_all(m.TrainingProgress(registration_id=i, max_watched_seconds=12, is_completed=True)
+                   for i in (101,102))
+        db.add(m.TrainingQuestionAttempt(registration_id=102, question_id=100,
+                                         selected_option_index=0, is_correct=True))
+        db.commit()
+    overview = '/api/admin/training/overview?recruit_id=2'
+    summary = ok(c.get(overview+'&page=0'))
+    assert not summary['data'] and summary['matched'] == 65
+    assert summary['summary'] == dict(total=65, completed=2, learning=1, not_started=62, completion_rate=3.1)
+    pages = [ok(c.get(overview+f'&page={i}'))['data'] for i in (1,2,3)]
+    assert list(map(len,pages)) == [30,30,5]
+    assert sum(pages,[]) == ok(c.get(overview))['data']
+    for state, ids in [('completed',{100,102}), ('learning',{101})]:
+        filtered = ok(c.get(overview+'&page=1&status='+state))
+        assert filtered['summary'] == summary['summary']
+        assert {row['registration_id'] for row in filtered['data']} == ids
+    assert c.get(overview+'&page=-1').status_code == 400
+    assert c.get(overview+'&status=invalid').status_code == 400

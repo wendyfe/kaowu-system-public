@@ -5,13 +5,18 @@ async function openPlanner(exam) {
     let base=await api(url+'/manual-grouping-data');
     let draft, history=[], active=0, swap=null;
     const group=()=>({member_ids:[],classroom_rc_ids:[],locked:false});
-    const person=id=>base.registrations.find(r=>r.id===id);
-    const rooms=g=>base.classrooms.filter(r=>g.classroom_rc_ids.includes(r.rc_id));
+    let people, roomIndex, leaderKey, poolKey;
+    const person=id=>people.get(id);
+    const rooms=g=>g.classroom_rc_ids.map(id=>roomIndex.get(id)).filter(Boolean)
+        .sort((a,b)=>a.order-b.order).map(item=>item.room);
     const weight=g=>rooms(g).reduce((n,r)=>n+r.exam_count,0);
     const zones=[...new Set(base.classrooms.map(r=>r.zone))];
     const floor=r=>r.name.match(/(\d+)\d{2}(?!\d)/)?.[1]||'其他';
     const leaders=()=>new Set([draft.general,...Object.values(draft.heads)]);
     function reset() {
+        people=new Map(base.registrations.map(r=>[r.id,r]));
+        roomIndex=new Map(base.classrooms.map((room,order)=>[room.rc_id,{room,order}]));
+        leaderKey=poolKey=null;
         draft={groups:structuredClone(base.groups),general:base.general_supervisor_id,
             heads:Object.fromEntries(base.supervisors.map(s=>[s.zone_name,s.registration_id]))};
         history=[]; swap=null;
@@ -35,7 +40,7 @@ async function openPlanner(exam) {
                 while(pool.length && g.member_ids.length<limit) {
                     const others=g.member_ids.map(person);
                     const score=r=>others.reduce((n,p)=>n+Number(experience.checked&&p.has_experience!==r.has_experience)*5+Number(gender.checked&&p.gender!==r.gender),0);
-                    pool.sort((a,b)=>score(b)-score(a));
+                    if (others.length) pool.sort((a,b)=>score(b)-score(a));
                     g.member_ids.push(pool.shift().id);
                 }
             }
@@ -132,7 +137,7 @@ async function openPlanner(exam) {
     open(exam.exam_name+' · 分组管理',()=>!history.length||confirm('放弃未保存的分组调整？'));
     const state=el('span'), summary=el('p'), heads=el('div','','kwbar'), bar=el('div','','kwbar');
     const search=input('姓名、学号、组号或教室',render);
-    const size=select([['2','2 人一组'],['3','3 人一组'],['4','4 人一组']],()=>{});
+    const size=select([['2','2 人一组'],['3','3 人一组'],['4','4 人一组']],render);
     const zone=select([['','所有楼栋'],...zones],render);
     const level=select([['','所有楼层'],...[...new Set(base.classrooms.map(floor))].map(v=>[v,v+' 层'])],render);
     function flag(text,on) {
@@ -156,6 +161,15 @@ async function openPlanner(exam) {
     filters.append(rules,summary);
     window.kaowuFolds?.mount(filters);
     main.className='board';
+    const pool=el('aside'), grid=el('div','','kwgroups'), cards=new WeakMap();
+    const pending=el('section'), assignedGroups=el('section');
+    Object.assign(pending.dataset,{fold:'plannerPool',title:'待安排',icon:'folder'});
+    Object.assign(assignedGroups.dataset,{fold:'plannerGroups',title:'分组结果',icon:'desk'});
+    pending.append(pool);
+    assignedGroups.append(grid);
+    main.replaceChildren(pending,assignedGroups);
+    window.kaowuFolds?.mount(main);
+    drop(pool);
     function render() {
         const groups=draft.groups;
         active=Math.max(0,Math.min(active,groups.length-1));
@@ -164,54 +178,69 @@ async function openPlanner(exam) {
         state.textContent=history.length?'预览 · 未保存':base.is_finalized?'已发布':'草稿';
         summary.textContent=`共 ${base.registrations.length} 人 · 已分组 ${new Set(groups.flatMap(g=>g.member_ids)).size} 人 · 待安排 ${available.length} 人 · ${groups.length} 组 · 待分配教室 ${unassigned.length} / ${base.classrooms.length}　`+
             (swap?'请点击另一人的互换按钮，与 '+swap.name+' 互换':groups.length?'点击组号选定目标，再点加入或调组。当前目标为第 '+(active+1)+' 组':'请先分配人员或新增小组');
-        heads.replaceChildren(leader('总负责人'),...zones.map(z=>leader(z+'负责人',z)));
-        const pool=el('aside'), grid=el('div','','kwgroups');
+        const nextLeaders=JSON.stringify([draft.general,draft.heads]);
+        if (nextLeaders!==leaderKey) {
+            heads.replaceChildren(leader('总负责人'),...zones.map(z=>leader(z+'负责人',z)));
+            leaderKey=nextLeaders;
+        }
+
         const q=search.value.trim();
         const match=r=>r&&(r.name.includes(q)||r.student_id.includes(q));
         const region=r=>(!zone.value||zone.value===r.zone)&&(!level.value||level.value===floor(r));
-        pool.append(el('h6','待安排人员'));
-        drop(pool);
-        available.filter(match).forEach(r=>pool.append(attendee(r)));
-        pool.append(el('h6','待分配教室 · 点击加入目标组','mt-4'));
-        const addRoom=r=>{
-            if(!groups[active]) throw Error('请先创建小组');
-            assign('classroom_rc_ids',r.rc_id,groups[active]);
-        };
-        const candidates=unassigned.filter(r=>region(r)&&r.name.includes(q));
-        if(candidates.length) pool.append(btn('分配以上筛选范围内全部教室',()=>{
-            if(!groups[active]||groups[active].locked) throw Error('请选择未锁定组');
-            edit(()=>groups[active].classroom_rc_ids.push(...candidates.map(r=>r.rc_id)));
-        }));
-        candidates.forEach(r=>pool.append(btn(r.name+(r.exam_count===2?' ×2':''),()=>addRoom(r),'light')));
+        const nextPool=JSON.stringify([available.map(r=>r.id),unassigned.map(r=>r.rc_id),q,zone.value,level.value]);
+        if (nextPool!==poolKey) {
+            poolKey=nextPool;
+            pool.replaceChildren();
+            pool.append(el('h6','待安排人员'));
+            available.filter(match).forEach(r=>pool.append(attendee(r)));
+            pool.append(el('h6','待分配教室 · 点击加入目标组','mt-4'));
+            const addRoom=r=>{
+                if(!draft.groups[active]) throw Error('请先创建小组');
+                assign('classroom_rc_ids',r.rc_id,draft.groups[active]);
+            };
+            const candidates=unassigned.filter(r=>region(r)&&r.name.includes(q));
+            if(candidates.length) pool.append(btn('分配以上筛选范围内全部教室',()=>{
+                if(!draft.groups[active]||draft.groups[active].locked) throw Error('请选择未锁定组');
+                edit(()=>draft.groups[active].classroom_rc_ids.push(...candidates.map(r=>r.rc_id)));
+            }));
+            candidates.forEach(r=>pool.append(btn(r.name+(r.exam_count===2?' ×2':''),()=>addRoom(r),'light')));
+        }
+        let shown=0;
         groups.forEach((g,i)=>{
             const list=rooms(g), warning=!g.member_ids.length||list.length===0&&base.classrooms.length>0||g.member_ids.length!==Number(size.value);
             const title='第'+(i+1)+'组';
             if(issues.checked&&!warning || (zone.value||level.value)&&!list.some(region) ||
                 q&&!title.includes(q)&&!list.some(r=>r.name.includes(q))&&!g.member_ids.some(id=>match(person(id)))) return;
-            const card=el('article','','kwgroup'+(warning?' warn':'')+(i===active?' active':''));
-            drop(card,g);
-            card.append(btn(title,()=>{active=i;render();},active===i?'primary':'light'),
-                btn(g.locked?'解锁':'锁定',()=>edit(()=>g.locked=!g.locked),'light'),
-                btn('删除',()=>{if(!g.locked&&confirm('解散该组并释放成员和教室？'))edit(()=>groups.splice(i,1));},'outline-danger'),
-                ' '+g.member_ids.length+' 人 · '+weight(g)+' 考场');
-            g.member_ids.forEach(id=>{
-                const r=person(id);
-                if(r) card.append(attendee(r,g));
-                else card.append(btn('移除失效成员',()=>edit(()=>g.member_ids=g.member_ids.filter(k=>k!==id))));
-            });
-            list.forEach(r=>{
-                const b=btn(r.name+(r.exam_count===2?' ×2':'')+' ×',()=>assign('classroom_rc_ids',r.rc_id));
-                b.className='btn btn-sm btn-outline-primary kwroom';b.title='移回待分配区';card.append(b);
-            });
-            grid.append(card);
+            const key=JSON.stringify([i,g.member_ids,g.classroom_rc_ids,g.locked,warning,g.member_ids.includes(swap?.id)?swap.id:null]);
+            const cached=cards.get(g);
+            let card=cached?.card;
+            if (cached?.key!==key) {
+                card=el('article','','kwgroup'+(warning?' warn':'')+(i===active?' active':''));
+                drop(card,g);
+                card.append(btn(title,()=>{active=i;render();},active===i?'primary':'light'),
+                    btn(g.locked?'解锁':'锁定',()=>edit(()=>g.locked=!g.locked),'light'),
+                    btn('删除',()=>{if(!g.locked&&confirm('解散该组并释放成员和教室？'))edit(()=>draft.groups.splice(i,1));},'outline-danger'),
+                    ' '+g.member_ids.length+' 人 · '+weight(g)+' 考场');
+                g.member_ids.forEach(id=>{
+                    const r=person(id);
+                    if(r) card.append(attendee(r,g));
+                    else card.append(btn('移除失效成员',()=>edit(()=>g.member_ids=g.member_ids.filter(k=>k!==id))));
+                });
+                list.forEach(r=>{
+                    const b=btn(r.name+(r.exam_count===2?' ×2':'')+' ×',()=>assign('classroom_rc_ids',r.rc_id));
+                    b.className='btn btn-sm btn-outline-primary kwroom';b.title='移回待分配区';card.append(b);
+                });
+                cards.set(g,{card,key});
+            }
+            card.classList.toggle('active',i===active);
+            card.firstElementChild.classList.toggle('btn-primary',i===active);
+            card.firstElementChild.classList.toggle('btn-light',i!==active);
+            if (grid.children[shown]!==card) grid.insertBefore(card,grid.children[shown]||null);
+            shown++;
         });
-        const pending=el('section'), assignedGroups=el('section');
-        Object.assign(pending.dataset,{fold:'plannerPool',title:'待安排',icon:'folder',summary:available.length+' 人 · '+unassigned.length+' 间'});
-        Object.assign(assignedGroups.dataset,{fold:'plannerGroups',title:'分组结果',icon:'desk',summary:groups.length+' 组'});
-        pending.append(pool);
-        assignedGroups.append(grid);
-        main.replaceChildren(pending,assignedGroups);
-        window.kaowuFolds?.mount(main);
+        while (grid.childElementCount>shown) grid.lastElementChild.remove();
+        pending.querySelector('.fold-summary').textContent=available.length+' 人 · '+unassigned.length+' 间';
+        assignedGroups.querySelector('.fold-summary').textContent=groups.length+' 组';
     }
     render();
 }

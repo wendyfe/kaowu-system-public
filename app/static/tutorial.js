@@ -1,8 +1,8 @@
-async function loadTutorial(previewId) {
+async function loadTutorial(previewId, questionRequest) {
     const {by,api,btn,el,select,form}=kw;
     const box=by('videoAdmin'), url='/api/admin/tutorials';
     try {
-        const [data,questions]=await Promise.all([api(url),api('/api/admin/training/questions')]);
+        const [data,questions]=await Promise.all([api(url),questionRequest || api('/api/admin/training/questions')]);
         const bar=el('div','','kwbar'), tools=el('div','','kwbar'), info=el('p'), player=el('video');
         player.controls=true;
         player.preload='metadata';

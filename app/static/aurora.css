@@ -36,7 +36,7 @@ body > footer { background:none; color:#484067; font-size:13px; padding:24px 54p
     background:linear-gradient(140deg,#b986ff,#4236e4);
     box-shadow:inset 0 1px 3px #fff9,0 6px 16px #3f36cc36;
 }
-.aur-link,.aur-search,.tip,.nav-pills,#adminTabs,.aur-toggle {
+.aur-link,.aur-search,.tip,.nav-pills,#adminTabs {
     background:#ffffff60; border:var(--edge); box-shadow:var(--lift);
     border-radius:40px; padding:6px;
 }
@@ -52,18 +52,10 @@ body > footer { background:none; color:#484067; font-size:13px; padding:24px 54p
     transition:color .2s,background-color .2s;
 }
 #adminTabs .nav-link:hover,.nav-pills .nav-link:hover { background-color:#fff5 }
-#adminTabs .active,.nav-pills .nav-link.active,.aur-indicator {
+#adminTabs .active,.nav-pills .nav-link.active {
     color:var(--violet); background:#ffffffcf; box-shadow:var(--lift); border:var(--edge);
 }
 #adminTabs .active { border:none }
-#adminTabs.enhanced .active { background:none; box-shadow:none; color:#372779 }
-.aur-indicator {
-    position:absolute; z-index:-1; pointer-events:none; border-radius:60px; left:0;
-    transition:transform .48s cubic-bezier(.22,1,.36,1),width .42s var(--spring);
-}
-.aur-indicator.rendered { background:none; border:none }
-.aur-indicator:not(.rendered) canvas { display:none }
-.aur-indicator canvas { display:block; width:100%; height:100% }
 .nav-pills { width:fit-content; max-width:100%; border-radius:22px }
 .nav-pills .nav-link { padding:8px 14px; border:1px solid transparent }
 .content-wrapper > .container.mt-5, #adminTabContent .container.mt-4 { margin-top:0!important }
@@ -119,7 +111,7 @@ video { border-radius:18px!important; background:#14132c; box-shadow:0 12px 28px
 .form-check-input:checked,.form-check-input:indeterminate,.flatpickr-day.selected { border-color:var(--violet)!important; background-color:var(--violet)!important }
 .form-switch .form-check-input { transition:background-position .36s var(--spring),background-color .2s }
 /* Shared actions. Keep button geometry identical across role and interaction states. */
-.btn,.aur-link,.tool-tile,.aur-toggle,.aur-adjust,.classroom-building-toggle,.training-summary-card,.nav-link {
+.btn,.aur-link,.tool-tile,.classroom-building-toggle,.training-summary-card,.nav-link {
     transition:transform .22s var(--spring),background-color .18s,color .18s,border-color .18s,box-shadow .2s,filter .18s;
 }
 .btn,.aur-link {
@@ -161,9 +153,9 @@ video { border-radius:18px!important; background:#14132c; box-shadow:0 12px 28px
     transform:none; filter:none;
 }
 @media(hover:hover) {
-    .btn:hover,.aur-link:hover,.aur-toggle:hover,.aur-adjust:hover { transform:translateY(-1px); filter:brightness(1.04) }
+    .btn:hover,.aur-link:hover { transform:translateY(-1px); filter:brightness(1.04) }
 }
-.btn:active,.aur-link:active,.aur-toggle:active,.aur-adjust:active { transform:scale(.97) }
+.btn:active,.aur-link:active { transform:scale(.97) }
 :focus-visible,.btn:focus-visible,.btn-close:focus-visible,.btn-check:focus-visible+.btn,
 .nav .nav-link:focus-visible,.form-control[type=file]:focus-visible {
     outline:3px solid #6536cb; outline-offset:2px;
@@ -196,24 +188,6 @@ video { border-radius:18px!important; background:#14132c; box-shadow:0 12px 28px
 .tool-title,.tool-page-header { color:var(--ink) }
 .tool-lock-panel { margin-inline:auto }
 .tool-home-grid { gap:20px }
-.aur-toggle,.aur-ball { position:fixed; z-index:1020; border-radius:50% }
-.aur-toggle {
-    right:16px; bottom:calc(16px + env(safe-area-inset-bottom)); width:44px; height:44px;
-    background:#ffffffdb; display:grid; place-items:center; color:#4f39ac; box-shadow:0 4px 19px #26196b28;
-}
-.aur-toggle::before { content:""; width:25px; height:25px; border-radius:50%; box-shadow:inset 1px 1px 3px white,0 1px 5px #24148042;
-    background:radial-gradient(circle at 30% 22%,white,#98edff 23%,#8663f2 61%,#ffc3ef 80%,white) }
-.aur-toggle[aria-pressed=false]::before { filter:grayscale(1); opacity:.65 }
-.aur-ball {
-    display:block; left:0; top:0; padding:0; border:1px solid white; background:#ffffff24;
-    touch-action:none; cursor:grab; user-select:none; backdrop-filter:blur(2px) saturate(150%);
-    box-shadow:inset 3px 5px 9px #ffffffbd,inset -6px -7px 12px #9b82ee68,0 12px 24px #33206335,0 3px 8px #27175f21;
-    transition:scale .38s var(--spring);
-}
-.aur-ball.rendered { border:0; background:none; backdrop-filter:none }
-.aur-ball canvas { pointer-events:none; display:block; width:100%; height:100%; border-radius:50% }
-.aur-ball:active { cursor:grabbing; scale:1.12 1.05 }
-.aur-ball[hidden],body.modal-open .aur-ball,body:has(.offcanvas.show) .aur-ball { display:none }
 @media(max-width:991px) {
     .aur-hero { padding:38px 0 44px }
     .aur-hero p { max-width:52%; font-size:14px }
@@ -246,7 +220,7 @@ video { border-radius:18px!important; background:#14132c; box-shadow:0 12px 28px
     #entry form { grid-template-columns:1fr }
     #workspace header { top:-12px }
     .tool-page-header { flex-wrap:wrap }
-    .aur-toggle { right:9px; bottom:calc(9px + env(safe-area-inset-bottom)); width:40px; height:40px }
+
     .page-index .content-wrapper .container { margin-bottom:20px!important }
     .page-index .row { margin:0; gap:16px!important }
     .page-index .col-md-5 { padding:0 }
@@ -258,7 +232,7 @@ video { border-radius:18px!important; background:#14132c; box-shadow:0 12px 28px
     *,*::before,*::after { animation-duration:.01ms!important; transition-duration:.01ms!important; scroll-behavior:auto!important }
 }
 @media print {
-    .aur-art,.aur-ball,.aur-toggle,.aur-indicator,body::before { display:none }
+    .aur-art,body::before { display:none }
     body,.card { background:white; box-shadow:none }
 }
 
@@ -281,10 +255,8 @@ dialog::backdrop { background:#24154d52; backdrop-filter:blur(4px) }
 .page-index .aur-hero h1 { text-wrap:balance }
 #learningCard:has(video:not([hidden])) { background:#ffffffcd }
 #learningCard video:playing { box-shadow:0 10px 28px #21095838 }
-.aur-ball,.aur-toggle { -webkit-tap-highlight-color:transparent }
-.aur-toggle { z-index:1021 }
-.aur-indicator { overflow:hidden }
-.aur-indicator.rendered { z-index:1 }
+
+
 @media(max-width:767px) {
     #adminTabs { order:3 }
     .page-index .aur-hero h1 { font-size:clamp(20px,5.5vw,26px); max-width:53% }
@@ -294,8 +266,8 @@ dialog::backdrop { background:#24154d52; backdrop-filter:blur(4px) }
     .page-admin_login .main-content { padding-inline:0 }
     #workspace { padding-bottom:65px }
     #workspace header { position:static }
-    .aur-toggle { width:34px; height:34px; padding:3px }
-    .aur-toggle::before { width:22px; height:22px }
+
+
 }
 @media(max-width:991px) {
     #recruitTable,#recruitTable tbody { display:block; width:100%; overflow:visible }
@@ -321,37 +293,6 @@ dialog::backdrop { background:#24154d52; backdrop-filter:blur(4px) }
     #recruitTable .progress { min-width:35px }
 }
 
-.aur-ball:not(.rendered) { backdrop-filter:blur(var(--aur-blur,0px)) saturate(150%) }
-.aur-adjust,#aur-settings {
-    position:fixed; z-index:1021; color:var(--ink); border:var(--edge);
-    background:#ffffffe0; backdrop-filter:blur(18px); box-shadow:var(--lift);
-    font-size:14px;
-}
-.aur-adjust {
-    right:66px; bottom:calc(19px + env(safe-area-inset-bottom));
-    padding:7px 14px; border-radius:30px; font-weight:600;
-}
-.aur-adjust[aria-expanded=true] { color:white; background:var(--violet) }
-#aur-settings {
-    right:16px; bottom:calc(72px + env(safe-area-inset-bottom)); padding:18px;
-    border-radius:22px; width:min(268px,92vw); max-height:65dvh; overflow:auto;
-}
-#aur-settings:not([hidden]) { animation:aur-in .22s var(--spring) }
-#aur-settings label:not([hidden]) { display:block; font-weight:600 }
-#aur-settings span { float:right; color:var(--violet); font-variant-numeric:tabular-nums }
-#aur-settings input { display:block; width:100%; height:30px; margin:2px 0 10px; accent-color:var(--violet); cursor:pointer }
-#aur-settings button { background:#ebe6ff; border:0; border-radius:20px; padding:6px 14px; color:var(--violet) }
-@media(max-width:767px) {
-    .aur-adjust { right:6px; bottom:calc(51px + env(safe-area-inset-bottom)); padding:6px 5px; font-size:12px }
-    #aur-settings { right:9px; bottom:calc(91px + env(safe-area-inset-bottom)) }
-}
-@media print { .aur-adjust,#aur-settings { display:none } }
-
-.aur-ball.aur-live.rendered {
-    backdrop-filter:url(#aur-refraction) blur(var(--aur-blur,0px)) saturate(108%);
-    box-shadow:inset 1px 2px 3px #fff9,inset -2px -3px 4px #a6abff59,0 12px 24px #33206335,0 3px 8px #27175f21;
-}
-
 /* Move only composited light layers. The content and table stay stationary. */
 @media (prefers-reduced-motion:no-preference) {
     body::before { animation:aur-flow 16s ease-in-out infinite alternate; transform-origin:48% 55% }
@@ -374,13 +315,17 @@ dialog::backdrop { background:#24154d52; backdrop-filter:blur(4px) }
         padding:2px; background:linear-gradient(115deg,transparent 32%,#82faff 43%,white 49%,#b597ff 54%,transparent 64%);
         background-size:320% 100%; mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
         mask-composite:exclude;
-        animation:aur-beam 6s ease-in-out infinite;
+        animation:aur-beam 1.6s ease-out both;
     }
-    .page-index .col-md-5:nth-child(2) .card::after,.tool-tile:nth-child(3n+2)::after { animation-delay:-3s }
-    .tool-tile:nth-child(3n)::after { animation-delay:-1.5s }
+    [data-motion=full] :is(.card,.tool-card,.tool-tile,.modal-content,#entry,#workspace main)::after {
+        animation-duration:6s; animation-iteration-count:infinite;
+    }
+    [data-motion=balanced] .tool-tile:not(:hover)::after { display:none }
+    [data-motion=balanced] :is(.page-index .card,.tool-tile):hover::after { animation-name:aur-hover-beam }
+    html:not([data-motion=full]) #workspace main::after { display:none }
     .aur-search,.tool-card,#workspace main { position:relative }
     :is(.card,.tool-card,.aur-search,.modal-content,#entry,#workspace main)::after {
-        animation-duration:7s; background-size:270% 100%;
+        background-size:270% 100%;
     }
     :is(.card,.tool-card,.aur-search):focus-within::after { animation-duration:3.8s }
     .card:nth-child(even)::after { animation-delay:-2.2s }
@@ -404,14 +349,15 @@ dialog::backdrop { background:#24154d52; backdrop-filter:blur(4px) }
 @keyframes aur-flow { from { transform:scale(1.01) } to { transform:scale(1.19) translate(-4%,4%) } }
 @keyframes aur-glow { from { transform:translate(-17%,-12%);opacity:.35 } to { transform:translate(18%,19%);opacity:.86 } }
 @keyframes aur-float { to { transform:translateY(-6px) rotate(2deg) } }
+@keyframes aur-hover-beam { from { background-position:100% 0 } to { background-position:0 0 } }
 @keyframes aur-beam { 0% { background-position:100% 0 } 62%,100% { background-position:0 0 } }
 @keyframes aur-ripple {
     from { clip-path:circle(0 at var(--wave-x) var(--wave-y)); opacity:1 }
     to { clip-path:circle(145% at var(--wave-x) var(--wave-y)); opacity:0 }
 }
-.aur-ball.aur-drop { pointer-events:none; background:radial-gradient(circle at 29% 23%,#fff,#92eeff70 25%,#9166ef70 69%,#fff8) }
-.aur-toggle.aur-near { scale:1.35; box-shadow:0 0 0 7px #ffffff7d,0 0 28px #a671ff }
-.aur-ball.aur-live:active { scale:1.08 1.03 }
+
+
+
 .toast-container.position-fixed,.aur-busy {
     top:max(12px,env(safe-area-inset-top))!important; left:50%; right:auto!important;
     transform:translateX(-50%); margin:0; padding:0!important; width:max-content; max-width:94vw;
@@ -448,7 +394,7 @@ dialog::backdrop { background:#24154d52; backdrop-filter:blur(4px) }
 @keyframes aur-pulse { to { transform:scale(1.32); box-shadow:0 0 16px #94faff } }
 @media(prefers-reduced-motion:reduce) {
     .aur-busy::before,#toast.show { animation:none }
-    .btn:hover,.aur-link:hover,.tool-tile:hover,.page-index .card:hover,.aur-adjust:hover,.aur-toggle:hover { transform:none }
+    .btn:hover,.aur-link:hover,.tool-tile:hover,.page-index .card:hover { transform:none }
 }
 
 @media(min-width:768px) {
@@ -561,7 +507,7 @@ dialog::backdrop { background:#24154d52; backdrop-filter:blur(4px) }
     .exam-menu button { padding-block:12px }
 }
 @media (prefers-reduced-motion:no-preference) {
-    #workspace { background-size:116% 116%,125% 120%,120% 120%,120% 120%; animation:aur-sweep 16s ease-in-out infinite alternate }
+    [data-motion=full] #workspace { background-size:116% 116%,125% 120%,120% 120%,120% 120%; animation:aur-sweep 16s ease-in-out infinite alternate }
     @keyframes aur-sweep { from { background-position:0 0 } to { background-position:100% 75% } }
     .page-admin .card:not(.training-summary-card),.tool-card,.page-student .card,.page-admin_login .card,#authCard {
         background-color:#ffffff93;
@@ -646,21 +592,21 @@ dialog::backdrop { background:#24154d52; backdrop-filter:blur(4px) }
 .tool-mode-group .btn-check:disabled+.btn { opacity:.6; box-shadow:none }
 #tools-panel .nav-pills { position:relative; isolation:isolate; overflow:clip; padding:5px; border-radius:28px; background:#ffffff73 }
 #tools-panel .nav-pills .nav-link { border:1px solid transparent; font-size:14px; color:#514871; font-weight:580 }
-#tools-panel .nav-pills.sliding::before {
+:is(#adminTabs,#tools-panel .nav-pills).sliding::before {
     content:""; position:absolute; top:0; left:0; z-index:-1; pointer-events:none;
     width:var(--pill-width); height:var(--pill-height); border-radius:40px; border:1px solid transparent;
     transform:translate(var(--pill-x),var(--pill-y));
 }
 @media (prefers-reduced-motion:no-preference) {
-    #tools-panel .nav-pills.sliding::before {
+    :is(#adminTabs,#tools-panel .nav-pills).sliding::before {
         transition:transform .43s cubic-bezier(.22,.85,.28,1.05),width .32s ease,height .32s ease;
     }
 }
-#tools-panel .nav-pills.sliding .nav-link.active { background:transparent; border-color:transparent; box-shadow:none }
-#tools-panel .nav-pills.sliding::before,
+:is(#adminTabs,#tools-panel .nav-pills).sliding .nav-link.active { background:transparent; border-color:transparent; box-shadow:none }
+:is(#adminTabs,#tools-panel .nav-pills).sliding::before,
 #tools-panel .nav-pills .nav-link.active { background:#fffffff2; border-color:white; color:#4b2cbb; box-shadow:0 3px 10px #22165617,inset 0 1px white }
 #tools-panel .nav-pills .nav-link:not(.active):hover { background:#fff9; color:#4b2cbb }
-#tools-panel .nav-pills .nav-link:active { scale:.97 }
+#adminTabs .nav-link:active,#tools-panel .nav-pills .nav-link:active { scale:.97 }
 #tools-panel .tool-precheck-box,#passRateMajorList { background:#ffffff87; border-radius:16px!important; border:var(--edge)!important }
 .form-control[type=file] { padding:5px 10px 5px 6px; font-size:14px; color:#574e73; cursor:pointer; line-height:1.6 }
 .form-control[type=file]::file-selector-button {
@@ -724,3 +670,16 @@ input:is([type=checkbox],[type=radio]):enabled,.form-check-label[for],label:has(
     .room-actions .btn { min-height:34px }
     :is(.tool-card,#tools-panel .fold-content) .d-flex:has(> .btn) { flex-wrap:wrap }
 }
+
+.aur-mode {
+    margin-left:4px; border:var(--edge); border-radius:20px; padding:4px 10px;
+    color:var(--ink); background:#ffffffa8; font:inherit; cursor:pointer;
+}
+[data-motion=light] body::before,[data-motion=light] body::after,
+[data-motion=light] .aur-art,[data-motion=light] :is(.card,.tool-card,.tool-tile,.kwgroup,.modal-content,#entry,#workspace main)::after {
+    animation:none;
+}
+[data-motion=light] body::after,[data-motion=light] :is(.card,.tool-card,.tool-tile,.kwgroup,.modal-content,#entry,#workspace main)::after { display:none }
+[data-motion=light] :is(.fold-body,.fold-content,.fold-arrow,[data-fold]),[data-motion=light] :is(#adminTabs,#tools-panel .nav-pills).sliding::before { transition-duration:.14s }
+[data-motion=light] :is(.modal-content,.offcanvas,#workspace header,#entry,.exam-menu) { backdrop-filter:none }
+@media print { body > footer label { display:none } }

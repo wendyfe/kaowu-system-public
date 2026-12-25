@@ -35,8 +35,7 @@ def smoke(client):
         def click(label):
             page.get_by_role('button', name=label, exact=True).first.click()
 
-        # The floating lens should never obscure the workspace by default.
-        page.locator('.aur-ball').wait_for()
+        assert not page.locator('.aur-ball,.aur-toggle,#aur-settings').count()
         assert not page.locator('#addRecruitForm').is_visible()
         publish = page.locator('[aria-controls="fold-publish"]')
         publish.click()
@@ -62,7 +61,6 @@ def smoke(client):
         click('← 返回')
         click('名单')
         page.get_by_text('王五', exact=True).first.wait_for()
-        assert page.locator('#workspace .aur-ball').is_hidden()
         click('换人')
         for name, value in dict(name='赵六',student_id='00000004',phone='13000000004',
                                 qq='123456',bank_name='第二测试支行',bank_account='01234567891234',
@@ -99,8 +97,17 @@ def smoke(client):
         page.locator('#workspace header button:disabled').wait_for(state='detached')
         click('← 返回')
         page.locator('#training-tab').click()
-        # Once the pill settles, only the real, unscaled tab label should be visible.
-        page.locator('#adminTabs .aur-indicator canvas').wait_for(state='hidden')
+        # The shared CSS pill must line up with the active tab without a WebGL overlay.
+        page.wait_for_function('''() => {
+            const nav = document.querySelector('#adminTabs.sliding');
+            if (!nav) return false;
+            const active = nav.querySelector('.nav-link.active');
+            const pill = getComputedStyle(nav, '::before');
+            const pos = new DOMMatrix(pill.transform);
+            return pos.e === active.offsetLeft && pos.f === active.offsetTop &&
+                   parseFloat(pill.width) === active.offsetWidth;
+        }''')
+        assert page.locator('#adminTabs canvas').count() == 0
         assert page.locator('#training-tab.active').is_visible()
         click('上传 MP4')
         page.locator('#entry input[type=file]').set_input_files(sample)
@@ -139,6 +146,7 @@ def smoke(client):
         assert page.locator('#formClassName').input_value() == room.locator('strong').inner_text()
         page.locator('#classroomModal .btn-close').click()
         page.locator('#classroomModal').wait_for(state='hidden')
+        check_large_lists(page, origin)
         check_aurora(page, origin)
         assert not errors, errors
         browser.close()
@@ -151,28 +159,16 @@ def check_aurora(page, origin):
     page.locator('#recruitTable tbody tr').first.wait_for()
     assert page.locator('#recruitTable tbody tr').first.evaluate(
         "row => getComputedStyle(row).display === 'grid'")
-    ball = page.locator('button.aur-ball')
-    page.locator('.aur-adjust').click()
-    blur = page.get_by_label('模糊度', exact=True)
-    blur.press('End')
-    assert blur.input_value() == '100'
-    page.keyboard.press('Escape')
-    assert page.locator('#aur-settings').is_hidden()
-    area = ball.bounding_box()
-    page.mouse.move(area['x'] + area['width']/2, area['y'] + area['height']/2)
-    page.mouse.down()
-    page.mouse.move(86, 310, steps=5)
-    page.mouse.up()
-    page.wait_for_function("JSON.parse(localStorage.getItem('kaowu.aurora.v1'))?.x > 0")
-    page.locator('.aur-toggle').click()
+    page.locator('.aur-mode').select_option('light')
     page.route('**/api/training/status', lambda route: route.fulfill(json={
         'name':'测试', 'student_id':'00000001', 'video_available':False,
         'duration_seconds':100, 'max_watched_seconds':30, 'questions':[]
     }))
     for path in ['/', '/student', '/training', '/admin/login']:
         page.goto(origin + path)
-        page.locator('.aur-toggle').wait_for()
-        assert ball.is_hidden()
+        assert page.locator('.aur-mode').input_value() == 'light'
+        assert not page.locator('.aur-ball,.aur-toggle,.aur-adjust,#aur-settings').count()
+        assert page.evaluate("getComputedStyle(document.body, '::before').animationName") == 'none'
         if path == '/training':
             playback = page.locator('[aria-controls="fold-learning"]')
             playback.click()
@@ -187,40 +183,9 @@ def check_aurora(page, origin):
             page.locator('#myStudentId').wait_for()
             assert page.evaluate("document.activeElement.id") == 'myStudentId'
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-    page.locator('.aur-toggle').click()
-    page.wait_for_timeout(400)
-    assert blur.input_value() == '100'
-    page.locator('.aur-adjust').click()
-    page.locator('#aur-settings button').click()
-    assert blur.input_value() == '0'
-    box = ball.bounding_box()
-    assert abs(box['x'] + box['width']/2 - 86) < 2
-    assert abs(box['y'] + box['height']/2 - 310) < 2
-    page.keyboard.press('Escape')
-    page.goto(origin + '/')
-    ball.wait_for()
-    ball.drag_to(page.locator('.aur-toggle'))
-    ball.wait_for(state='hidden')
-    assert page.evaluate("JSON.parse(localStorage.getItem('kaowu.aurora.v1')).hidden")
-    page.locator('.aur-toggle').click()
-    ball.wait_for()
+    page.locator('.aur-mode').select_option('balanced')
     page.emulate_media(reduced_motion='reduce')
     assert page.evaluate("getComputedStyle(document.body, '::before').animationName") == 'none'
-    page.emulate_media(reduced_motion='no-preference')
-    # Simulate a device without WebGL. Native Bootstrap navigation must still work.
-    page.add_init_script('''const get = HTMLCanvasElement.prototype.getContext;
-        HTMLCanvasElement.prototype.getContext = function(kind, ...args) {
-            return kind === "webgl2" ? null : get.call(this, kind, ...args);
-        };''')
-    page.goto(origin + '/admin')
-    page.locator('#classroom-tab').click()
-    page.locator('#classroom-panel.active').wait_for()
-    assert ball.is_visible()
-    assert not page.locator('.aur-ball canvas').count()
-    page.locator('.aur-adjust').click()
-    assert page.get_by_label('折射强度', exact=True).is_hidden()
-    blur.press('End')
-    assert ball.evaluate("el => getComputedStyle(el).backdropFilter.includes('10px')")
 
 
 def check_first_paint(page, origin):
@@ -263,3 +228,47 @@ def check_first_paint(page, origin):
             assert buttons.first.evaluate('b=>b.closest("[data-fold]").offsetHeight') == height
         finally:
             probe.close()
+
+
+def check_large_lists(page, origin):
+    page.goto(origin+'/admin')
+    page.locator('#recruitTable tbody tr').first.wait_for()
+    rows = [dict(id=i,name=f'测试{i}',student_id=str(i),phone='13000000000',gender='女',qq='10000')
+            for i in range(1,66)]
+    page.route('**/api/recruit/1/registrations', lambda r:r.fulfill(json=rows))
+    page.route('**/api/export/1*', lambda r:r.fulfill(body=b'test',
+               content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'))
+    page.evaluate("kw.roster({id:1,exam_name:'跨页测试'})")
+    panel = page.locator('#workspace')
+    assert panel.locator('tbody tr').count() == 50
+    panel.get_by_label('选择 测试1',exact=True).check()
+    panel.get_by_text('下一页',exact=True).click()
+    assert panel.locator('tbody tr').count() == 15
+    panel.get_by_label('选择 测试51',exact=True).check()
+    panel.get_by_text('上一页',exact=True).click()
+    assert panel.get_by_label('选择 测试1',exact=True).is_checked()
+    for suffix in ['?ids=1,51','']:
+        with page.expect_request('**/api/export/1*') as request, page.expect_download():
+            panel.get_by_text('导出名单',exact=True).click()
+        assert request.value.url == origin+'/api/export/1'+suffix
+        panel.get_by_text('清空勾选',exact=True).click()
+    panel.get_by_text('← 返回',exact=True).click()
+    page.unroute('**/api/recruit/1/registrations')
+    page.unroute('**/api/export/1*')
+    # Simulate the DOM move Sortable performs before the drop callback.
+    assert page.evaluate("""() => {
+        const teacher=(id,gender)=>({id,gender,name:'监考'+id,college:'学院'+id});
+        invigilatorPlan={rows:[0,1,2].map(i=>({'考场号':i,'考场名称':'A'+i,'实体教室':'A'+i,
+            jia:teacher(i*2+1,'男'),yi:teacher(i*2+2,'女')}))};
+        renderInvigilatorEditor();
+        const slots=[...document.querySelectorAll('#invigilatorEditor .invigilator-slot')];
+        function move(from,to) {
+            to.append(from.firstElementChild);
+            Sortable.get(from).option('onEnd')({from,to});
+        }
+        move(slots[0],slots[2]);
+        move(slots[0],slots[1]);
+        return slots.every(s=>s.isConnected && s.childElementCount===1) &&
+          slots.map(s=>s.firstElementChild.dataset.teacherId).join(',')==='3,2,1,4,5,6' &&
+          invigilatorPlan.rows[0].jia.id===3 && invigilatorPlan.rows[0].yi.id===2;
+    }""")

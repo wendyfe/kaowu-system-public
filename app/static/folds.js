@@ -83,6 +83,7 @@
             section.append(heading,body);
             const open = () => section.classList.contains('is-open');
             function set(value, save=true) {
+                const changed = open() !== value;
                 section.classList.toggle('is-open',value);
                 button.setAttribute('aria-expanded',String(value));
                 body.inert = !value;
@@ -90,6 +91,7 @@
                 if (save) {
                     try { localStorage.setItem(key, String(value)); } catch {}
                     update();
+                    if (changed) section.dispatchEvent(new CustomEvent('foldchange',{detail:value}));
                 }
             }
             let initial = !section.hasAttribute('data-closed');

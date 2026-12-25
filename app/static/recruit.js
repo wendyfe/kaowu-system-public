@@ -128,6 +128,16 @@ const kw = (() => {
         next('note','备注',source.note,'text',false);
         if (edit && source.masked) entry.querySelector('footer').before(el('p',source.bank_name + ' ' + source.masked));
     }
+    function pager(page, size, total, go) {
+        const nav = el('nav','','d-flex align-items-center justify-content-center gap-3 my-2');
+        if (total <= size) return nav;
+        const pages = Math.ceil(total / size);
+        const prev = btn('上一页',()=>go(page-1)), next = btn('下一页',()=>go(page+1));
+        prev.disabled = page === 1;
+        next.disabled = page === pages;
+        nav.append(prev,el('span',page+' / '+pages+' 页 · 共 '+total+' 人'),next);
+        return nav;
+    }
     async function roster(exam) {
         const url = path(exam.id);
         const [rows, plan] = await Promise.all([api(url+'/registrations'), api(url+'/manual-grouping-data')]);
@@ -135,17 +145,20 @@ const kw = (() => {
         open(exam.exam_name + ' · 人员名单');
         const refresh = () => roster(exam);
         const chosen = new Set(), stats = el('p'), bar = el('div','','kwbar');
-        const search = input('姓名、学号、手机号', render);
+        let page = 1;
+        const size = 50;
+        function filter() { page = 1; render(); }
+        const search = input('姓名、学号、手机号', filter);
         const options = [
             ['性别','男','女'], ['经验','有经验','无经验'], ['培训','已完成','未完成'],
             ['安排','已分组','未分组'], ['收款','已填写','待补填']
-        ].map(items => select(items, render));
+        ].map(items => select(items, filter));
         const matches = r => [r.gender,r.has_experience?'有经验':'无经验',r.is_completed?'已完成':'未完成',
             grouped.has(r.id)?'已分组':'未分组',r.payment_completed?'已填写':'待补填'];
         let visible;
         const selected = () => rows.filter(r => chosen.has(r.id));
         const count = el('span');
-        function update() { count.textContent = '已选 ' + chosen.size + ' 人'; }
+        function update() { count.textContent = '跨页共选 ' + chosen.size + ' 人'; }
         function render() {
             visible = rows.filter(r => [r.name,r.student_id,r.phone].some(v => v.includes(search.value.trim())) &&
                 matches(r).every((v,i) => !options[i].selectedIndex || options[i].value === v));
@@ -156,21 +169,27 @@ const kw = (() => {
             const all = el('input');
             all.type = 'checkbox';
             all.setAttribute('aria-label','选择本页全部人员');
-            all.checked = visible.length > 0 && visible.every(r => chosen.has(r.id));
-            all.onchange = () => { visible.forEach(r => all.checked ? chosen.add(r.id) : chosen.delete(r.id)); render(); };
+            const current = visible.slice((page-1)*size,page*size);
+            all.checked = current.length > 0 && current.every(r => chosen.has(r.id));
+            all.onchange = () => { current.forEach(r => all.checked ? chosen.add(r.id) : chosen.delete(r.id)); render(); };
             head.insertCell().append(all);
             for (const h of ['姓名','学号','性别','手机号','QQ','经验','培训','收款','备注','操作']) head.append(el('th',h));
-            for (const r of visible) {
+            for (const r of current) {
                 const row = body.insertRow(), check = el('input');
                 check.type='checkbox';
                 check.setAttribute('aria-label','选择 '+r.name);
                 check.checked=chosen.has(r.id);
-                check.onchange=()=>{check.checked ? chosen.add(r.id) : chosen.delete(r.id); update(); all.checked=visible.every(x=>chosen.has(x.id));};
+                check.onchange=()=>{check.checked ? chosen.add(r.id) : chosen.delete(r.id); update(); all.checked=current.every(x=>chosen.has(x.id));};
                 row.insertCell().append(check);
                 for (const v of [r.name,r.student_id,r.gender,r.phone,r.qq,r.has_experience?'有':'无',r.training_status,r.masked||'待补填',r.note]) row.insertCell().textContent=v;
                 row.insertCell().append(btn('编辑',()=>person(exam,'edit',r,plan,refresh),'light'),btn('换人',()=>person(exam,'replace',r,plan,refresh)));
             }
             main.replaceChildren(table);
+            pages.replaceChildren(pager(page,size,visible.length,value=>{
+                page=value;
+                render();
+                main.scrollTop=0;
+            }));
             update();
         }
         function copy(key) {
@@ -209,7 +228,8 @@ const kw = (() => {
                     showToast('人员名单已生成，请妥善保管','success');
                 } finally { finish?.(); }
             },'primary'));
-        bar.append(search,...options,count,btn('复制手机号',()=>copy('phone')),btn('复制QQ',()=>copy('qq')),btn('移除',async()=>{
+        bar.append(search,...options,count,btn('全选筛选结果',()=>{visible.forEach(r=>chosen.add(r.id));render();}),
+            btn('清空勾选',()=>{chosen.clear();render();}),btn('复制手机号',()=>copy('phone')),btn('复制QQ',()=>copy('qq')),btn('移除',async()=>{
             if (!chosen.size || !confirm('移除已选 '+chosen.size+' 人及其培训和收款资料？')) return;
             await api(url+'/people',{action:'remove',ids:[...chosen],base:plan});
             await refresh(); loadRecruitList();
@@ -217,11 +237,12 @@ const kw = (() => {
         const controls = el('section');
         Object.assign(controls.dataset,{fold:'rosterFilters',title:'名单筛选与批量操作',icon:'quiz'});
         controls.append(bar);
-        filters.append(controls,stats);
+        const pages = el('div');
+        filters.append(controls,stats,pages);
         window.kaowuFolds?.mount(filters);
         render();
     }
-    return {by,el,btn,select,input,api,open,form,header,filters,main,person,roster,path};
+    return {by,el,btn,pager,select,input,api,open,form,header,filters,main,person,roster,path};
 })();
 
 function filterExams(list) {

@@ -340,10 +340,10 @@
         }
     </style>
     <link rel="stylesheet" href="/static/recruit.css">
-    <link rel="stylesheet" href="/static/aurora.css?v=10">
-    <link rel="preload" as="script" href="/static/folds.js?v=2">
-    <link rel="stylesheet" href="/static/folds.css?v=2">
-    <script defer src="/static/aurora.js?v=9"></script>
+    <link rel="stylesheet" href="/static/aurora.css?v=12">
+    <link rel="preload" as="script" href="/static/folds.js?v=12">
+    <link rel="stylesheet" href="/static/folds.css?v=12">
+    <script defer src="/static/aurora.js?v=12"></script>
     <script>document.documentElement.classList.add('folds-pending')</script>
 </head>
 <body class="page-admin">
@@ -683,6 +683,7 @@
                             <tbody></tbody>
                         </table>
                     </div>
+                    <div id="trainingPager"></div>
                     <div id="trainingEmpty" class="text-center py-4 text-muted" style="display:none;">暂无报名记录</div>
                 </section>
             </div>
@@ -1477,7 +1478,7 @@
         </div>
     </footer>
 
-    <script src="/static/folds.js?v=2"></script>
+    <script src="/static/folds.js?v=12"></script>
     <script>document.documentElement.classList.remove('folds-pending')</script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
@@ -1670,12 +1671,6 @@
             return badge;
         }
 
-        function getTrainingStatusKey(row) {
-            if (row.is_completed || row.training_status === "已完成") return "completed";
-            if ((row.max_watched_seconds || 0) > 0 || row.training_status === "学习中") return "learning";
-            return "not_started";
-        }
-
         function updateTrainingStatusFilterButtons() {
             document.querySelectorAll("[data-training-status-filter]").forEach(btn => {
                 const active = btn.dataset.trainingStatusFilter === trainingStatusFilter;
@@ -1728,16 +1723,14 @@
             document.getElementById("trainingQuestionPrompt").focus();
         }
 
-        async function loadTrainingQuestions() {
+        async function loadTrainingQuestions(questionRequest) {
             const tbody = document.querySelector("#trainingQuestionTable tbody");
             const emptyEl = document.getElementById("trainingQuestionEmpty");
             if (!tbody || !emptyEl) return;
             tbody.textContent = "";
             emptyEl.style.display = "none";
             try {
-                const res = await fetch("/api/admin/training/questions");
-                if (!res.ok) throw new Error("加载题目失败");
-                const questions = await res.json();
+                const questions = await (questionRequest || kw.api('/api/admin/training/questions'));
                 if (!questions.length) {
                     emptyEl.style.display = "block";
                     return;
@@ -1851,13 +1844,11 @@
             if (!tbody || !emptyEl) return;
             tbody.textContent = "";
             emptyEl.style.display = "none";
-            const rows = trainingStatusFilter === "all"
-                ? trainingOverviewRows
-                : trainingOverviewRows.filter(row => getTrainingStatusKey(row) === trainingStatusFilter);
+            const rows = trainingOverviewRows;
             updateTrainingStatusFilterButtons();
             if (rows.length === 0) {
                 emptyEl.style.display = "block";
-                emptyEl.textContent = trainingOverviewRows.length ? "当前筛选下暂无报名记录" : "暂无报名记录";
+                emptyEl.textContent = trainingStatusFilter !== "all" ? "当前筛选下暂无报名记录" : "暂无报名记录";
                 return;
             }
             rows.forEach(row => {
@@ -1908,7 +1899,12 @@
             });
         }
 
-        async function loadTrainingOverview() {
+        const progressBox = document.querySelector('[data-fold="progress"]');
+        progressBox.addEventListener('foldchange', event => {
+            if (event.detail) loadTrainingOverview();
+        });
+        let trainingRequest;
+        async function loadTrainingOverview(page=1) {
             const tbody = document.querySelector("#trainingTable tbody");
             const emptyEl = document.getElementById("trainingEmpty");
             const filter = document.getElementById("trainingRecruitFilter");
@@ -1916,15 +1912,19 @@
 
             tbody.textContent = "";
             emptyEl.style.display = "none";
-            const query = filter.value ? `?recruit_id=${encodeURIComponent(filter.value)}` : "";
+            const pager = document.getElementById('trainingPager');
+            pager.replaceChildren();
+            updateTrainingStatusFilterButtons();
+            trainingRequest?.abort();
+            const request = trainingRequest = new AbortController();
+            const expanded = progressBox.classList.contains('is-open');
+            const query = new URLSearchParams({page:expanded ? page : 0, status:trainingStatusFilter});
+            if (filter.value) query.set('recruit_id',filter.value);
             try {
-                const res = await fetch(`/api/admin/training/overview${query}`);
-                if (!res.ok) {
-                    const data = await res.json();
-                    showToast(data.detail || "加载培训进度失败", "danger");
-                    return;
-                }
+                const res = await fetch('/api/admin/training/overview?' + query, {signal:request.signal});
+                if (!res.ok) throw Error('加载培训进度失败');
                 const result = await res.json();
+                if (request.signal.aborted) return;
                 const summary = result.summary || {};
                 document.getElementById("trainingTotal").textContent = summary.total || 0;
                 document.getElementById("trainingCompleted").textContent = summary.completed || 0;
@@ -1932,9 +1932,12 @@
                 document.getElementById("trainingNotStarted").textContent = summary.not_started || 0;
                 document.getElementById("trainingRate").textContent = `${summary.completion_rate || 0}%`;
 
+                if (!expanded || !progressBox.classList.contains('is-open')) return;
+                pager.append(kw.pager(result.page,result.page_size,result.matched,loadTrainingOverview));
                 trainingOverviewRows = result.data || [];
                 renderTrainingOverviewRows();
             } catch (err) {
+                if (request.signal.aborted) return;
                 console.error("加载培训进度失败:", err);
                 showToast("加载培训进度失败", "danger");
             }
@@ -2136,7 +2139,8 @@
                 e.target.reset();
                 publishSelections = {};
                 publishPicker.clear();
-                loadPublishClassroomTree();
+                publishTreeReady = false;
+                updatePublishCount();
                 document.getElementById("publishBox").dispatchEvent(new Event("foldclose"));
                 document.getElementById("examSummary").dispatchEvent(new Event("foldopen", {bubbles:true}));
                 loadRecruitList();
@@ -2151,25 +2155,25 @@
 
         document.getElementById('training-tab')?.addEventListener('shown.bs.tab', () => {
             loadTrainingOverview();
-            loadTrainingQuestions();
-            loadTutorial();
+            const questions = kw.api('/api/admin/training/questions');
+            loadTrainingQuestions(questions);
+            loadTutorial(undefined,questions);
         });
-        document.getElementById('trainingRecruitFilter')?.addEventListener('change', loadTrainingOverview);
-        document.getElementById('refreshTrainingBtn')?.addEventListener('click', loadTrainingOverview);
+        document.getElementById('trainingRecruitFilter')?.addEventListener('change', () => loadTrainingOverview());
+        document.getElementById('refreshTrainingBtn')?.addEventListener('click', () => loadTrainingOverview());
         document.getElementById('trainingQuestionForm')?.addEventListener('submit', saveTrainingQuestion);
         document.getElementById('resetTrainingQuestionFormBtn')?.addEventListener('click', resetTrainingQuestionForm);
         document.getElementById('cancelTrainingQuestionEditBtn')?.addEventListener('click', resetTrainingQuestionForm);
         document.querySelectorAll("[data-training-status-filter]").forEach(btn => {
             btn.addEventListener("click", () => {
                 trainingStatusFilter = btn.dataset.trainingStatusFilter || "all";
-                renderTrainingOverviewRows();
+                loadTrainingOverview();
             });
         });
         // 页面加载时获取列表
         loadRecruitList();
 
-        // 初始化考场选择
-        loadPublishClassroomTree();
+
 
         // ========== 教室管理 ==========
 
@@ -2238,6 +2242,7 @@
                 building.count++;
                 if (room.is_enabled !== false) building.enabled++;
             }
+            const initializers = [];
             for (const [buildingId, building] of buildings) {
                 const section = document.createElement('section');
                 const single = building.zones.size === 1;
@@ -2247,21 +2252,102 @@
                     fold:'building-' + buildingId, title, icon:'desk',
                     summary:`共 ${building.count} 间 · 已启用 ${building.enabled} 间`
                 });
-                for (const [zone, rooms] of building.zones) {
-                    if (!single || (zone !== title && zone !== '无分区')) {
-                        const label = document.createElement('h5');
-                        label.className = 'room-zone';
-                        label.textContent = zone;
-                        section.append(label);
+                const content = document.createElement('div');
+                section.append(content);
+                if (container.childElementCount) section.dataset.closed = '';
+                // Continue an interrupted building in small batches when it reopens.
+                function* tiles() {
+                    for (const [zone, rooms] of building.zones) {
+                        if (!single || (zone !== title && zone !== '无分区')) {
+                            const label = document.createElement('h5');
+                            label.className = 'room-zone';
+                            label.textContent = zone;
+                            content.append(label);
+                        }
+                        const grid = document.createElement('div');
+                        grid.className = 'room-grid';
+                        content.append(grid);
+                        for (const room of rooms) {
+                            const tile = makeRoomTile(room);
+                            bindRoomActions(tile);
+                            grid.append(tile);
+                            yield;
+                        }
                     }
-                    const grid = document.createElement('div');
-                    grid.className = 'room-grid';
-                    for (const room of rooms) grid.append(makeRoomTile(room));
-                    section.append(grid);
                 }
+                const iterator = tiles();
+                let frame;
+                function populate() {
+                    if (frame || !section.isConnected || !section.classList.contains('is-open')) return;
+                    for (let i=0; i<40; i++) {
+                        if (iterator.next().done) return;
+                    }
+                    frame = requestAnimationFrame(() => {
+                        frame = null;
+                        populate();
+                    });
+                }
+                section.addEventListener('foldchange', event => { if (event.detail) populate(); });
+                initializers.push(populate);
                 container.append(section);
             }
             window.kaowuFolds?.mount(container);
+            initializers.forEach(init => init());
+        }
+
+        function bindRoomActions(container) {
+            container.querySelectorAll('.classroom-edit').forEach(el => {
+                el.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    classroomEditId = parseInt(this.dataset.id);
+                    document.getElementById('classroomModalTitle').textContent = '编辑教室';
+                    document.getElementById('formEnabledGroup').style.display = 'block';
+                    document.getElementById('formClassName').value = this.dataset.name;
+                    document.getElementById('formClassName').disabled = false;
+                    document.getElementById('formFixedSeats').checked = this.dataset.fixed === 'true';
+                    document.getElementById('formCanDouble').checked = this.dataset.double === 'true';
+                    document.getElementById('formEnabled').checked = this.dataset.enabled !== 'false';
+                    loadBuildingSelect('formBuildingId', this.dataset.buildingId);
+                    new bootstrap.Modal(document.getElementById('classroomModal')).show();
+                });
+            });
+            container.querySelectorAll('.classroom-toggle').forEach(el => {
+                el.addEventListener('click', async function(e) {
+                    e.preventDefault();
+                    const action = this.dataset.enabled === 'true' ? '禁用' : '启用';
+                    if (!await showConfirm('确认操作', `确定${action}教室「${this.dataset.name}」吗？`, action === "禁用")) return;
+                    try {
+                        const res = await fetch(`/api/classrooms/${this.dataset.id}/toggle-enabled`, {
+                            method: 'PUT',
+                            headers: { 'X-CSRF-Token': getCsrf() }
+                        });
+                        const data = await res.json();
+                        if (!res.ok) { showToast(data.detail || '操作失败', 'danger'); return; }
+                        showToast(data.msg, 'success');
+                        loadClassroomList();
+                    } catch (err) {
+                        showToast('操作失败', 'danger');
+                    }
+                });
+            });
+            container.querySelectorAll('.classroom-delete').forEach(el => {
+                el.addEventListener('click', async function(e) {
+                    e.preventDefault();
+                    if (!await showConfirm('确认删除', `确定删除教室「${this.dataset.name}」吗？`, true)) return;
+                    try {
+                        const res = await fetch(`/api/classrooms/${this.dataset.id}`, {
+                            method: 'DELETE',
+                            headers: { 'X-CSRF-Token': getCsrf() }
+                        });
+                        const data = await res.json();
+                        if (!res.ok) { showToast(data.detail || '删除失败', 'danger'); return; }
+                        showToast(data.msg, 'success');
+                        loadClassroomList();
+                    } catch (err) {
+                        showToast('删除失败', 'danger');
+                    }
+                });
+            });
         }
 
         async function loadClassroomList() {
@@ -2271,58 +2357,6 @@
                 const container = document.getElementById('classroomList');
                 renderClassrooms(container, await res.json());
 
-                container.querySelectorAll('.classroom-edit').forEach(el => {
-                    el.addEventListener('click', function(e) {
-                        e.preventDefault();
-                        classroomEditId = parseInt(this.dataset.id);
-                        document.getElementById('classroomModalTitle').textContent = '编辑教室';
-                        document.getElementById('formEnabledGroup').style.display = 'block';
-                        document.getElementById('formClassName').value = this.dataset.name;
-                        document.getElementById('formClassName').disabled = false;
-                        document.getElementById('formFixedSeats').checked = this.dataset.fixed === 'true';
-                        document.getElementById('formCanDouble').checked = this.dataset.double === 'true';
-                        document.getElementById('formEnabled').checked = this.dataset.enabled !== 'false';
-                        loadBuildingSelect('formBuildingId', this.dataset.buildingId);
-                        new bootstrap.Modal(document.getElementById('classroomModal')).show();
-                    });
-                });
-                container.querySelectorAll('.classroom-toggle').forEach(el => {
-                    el.addEventListener('click', async function(e) {
-                        e.preventDefault();
-                        const action = this.dataset.enabled === 'true' ? '禁用' : '启用';
-                        if (!await showConfirm('确认操作', `确定${action}教室「${this.dataset.name}」吗？`, action === "禁用")) return;
-                        try {
-                            const res = await fetch(`/api/classrooms/${this.dataset.id}/toggle-enabled`, {
-                                method: 'PUT',
-                                headers: { 'X-CSRF-Token': getCsrf() }
-                            });
-                            const data = await res.json();
-                            if (!res.ok) { showToast(data.detail || '操作失败', 'danger'); return; }
-                            showToast(data.msg, 'success');
-                            loadClassroomList();
-                        } catch (err) {
-                            showToast('操作失败', 'danger');
-                        }
-                    });
-                });
-                container.querySelectorAll('.classroom-delete').forEach(el => {
-                    el.addEventListener('click', async function(e) {
-                        e.preventDefault();
-                        if (!await showConfirm('确认删除', `确定删除教室「${this.dataset.name}」吗？`, true)) return;
-                        try {
-                            const res = await fetch(`/api/classrooms/${this.dataset.id}`, {
-                                method: 'DELETE',
-                                headers: { 'X-CSRF-Token': getCsrf() }
-                            });
-                            const data = await res.json();
-                            if (!res.ok) { showToast(data.detail || '删除失败', 'danger'); return; }
-                            showToast(data.msg, 'success');
-                            loadClassroomList();
-                        } catch (err) {
-                            showToast('删除失败', 'danger');
-                        }
-                    });
-                });
             } catch (err) {
                 console.error('加载教室列表失败', err);
                 document.getElementById('classroomList').innerHTML =
@@ -3187,8 +3221,7 @@
             return { hard, soft };
         }
 
-        function summarizeInvigilatorRows(rows) {
-            const validation = validateInvigilatorRows(rows);
+        function summarizeInvigilatorRows(rows, validation = validateInvigilatorRows(rows)) {
             const classrooms = new Set(rows.map(row => row['实体教室']));
             const teachers = new Map();
             let female = 0;
@@ -3261,6 +3294,25 @@
             }
         }
 
+        // Sortable moves the person node. Restore both slots from the validated plan.
+        function refreshInvigilatorRows(indices, validation) {
+            const body = document.querySelector('#invigilatorEditor tbody');
+            for (const index of new Set(indices)) {
+                const row = invigilatorPlan.rows[index], tr = body.rows[index];
+                const badges = validation.soft.filter(item => item.rowIndex === index).map(item => item.label);
+                tr.classList.toggle('invigilator-row-warning', badges.includes('双新晋'));
+                for (const slot of tr.querySelectorAll('.invigilator-slot')) {
+                    slot.innerHTML = invigilatorPersonHtml(row[slot.dataset.role]);
+                }
+                tr.cells[4].textContent = invigilatorYearGap(row.jia,row.yi);
+                tr.querySelector('.invigilator-badges').innerHTML = invigilatorBadgeHtml(badges);
+            }
+        }
+
+        function invigilatorBadgeHtml(badges) {
+            return badges.length ? badges.map(label => `<span class="badge text-bg-warning">${escapeHtml(label)}</span>`).join('') : '<span class="badge text-bg-success">通过</span>';
+        }
+
         function renderInvigilatorEditor() {
             const editor = document.getElementById('invigilatorEditor');
             const rows = invigilatorPlan?.rows || [];
@@ -3299,7 +3351,7 @@
                                 <td><div class="invigilator-slot" data-row-index="${idx}" data-role="jia">${invigilatorPersonHtml(row.jia)}</div></td>
                                 <td><div class="invigilator-slot" data-row-index="${idx}" data-role="yi">${invigilatorPersonHtml(row.yi)}</div></td>
                                 <td>${invigilatorYearGap(row.jia, row.yi)}</td>
-                                <td><div class="invigilator-badges">${badges.length ? badges.map(label => `<span class="badge text-bg-warning">${escapeHtml(label)}</span>`).join('') : '<span class="badge text-bg-success">通过</span>'}</div></td>
+                                <td><div class="invigilator-badges">${invigilatorBadgeHtml(badges)}</div></td>
                             </tr>`;
                         }).join('')}
                     </tbody>
@@ -3318,26 +3370,27 @@
                         const toIndex = Number(to.dataset.rowIndex);
                         const fromRole = from.dataset.role;
                         const toRole = to.dataset.role;
-                        if (!Number.isInteger(fromIndex) || !Number.isInteger(toIndex) || !fromRole || !toRole || (fromIndex === toIndex && fromRole === toRole)) {
+                        if (!Number.isInteger(fromIndex) || !Number.isInteger(toIndex) || !fromRole || !toRole) {
                             renderInvigilatorEditor();
                             return;
                         }
-                        const previousRows = cloneInvigilatorRows(invigilatorPlan.rows);
-                        const nextRows = cloneInvigilatorRows(invigilatorPlan.rows);
+                        if (from === to) return;
+                        const changed = [fromIndex,toIndex];
+                        const nextRows = invigilatorPlan.rows.slice();
+                        for (const index of changed) nextRows[index] = {...nextRows[index]};
                         const moved = nextRows[fromIndex][fromRole];
                         nextRows[fromIndex][fromRole] = nextRows[toIndex][toRole];
                         nextRows[toIndex][toRole] = moved;
                         const validation = validateInvigilatorRows(nextRows);
                         if (validation.hard.length) {
-                            invigilatorPlan.rows = previousRows;
-                            renderInvigilatorEditor();
+                            refreshInvigilatorRows(changed,validateInvigilatorRows(invigilatorPlan.rows));
                             showToast(validation.hard[0], 'danger');
                             return;
                         }
                         invigilatorPlan.rows = nextRows;
-                        invigilatorPlan.summary = summarizeInvigilatorRows(nextRows);
+                        invigilatorPlan.summary = summarizeInvigilatorRows(nextRows,validation);
                         renderInvigilatorResult(invigilatorPlan.summary);
-                        renderInvigilatorEditor();
+                        refreshInvigilatorRows(changed,validation);
                         saveInvigilatorDraft();
                     }
                 });
@@ -3862,10 +3915,19 @@ function syncZoneChoice(zone, rooms) {
     zone.indeterminate = selected > 0 && selected < total;
 }
 
+let publishTreeReady = false;
+const publishBox = document.getElementById('publishBox');
+publishBox.addEventListener('foldchange', event => {
+    if (event.detail && !publishTreeReady) loadPublishClassroomTree();
+});
+if (publishBox.classList.contains('is-open')) loadPublishClassroomTree();
+
 async function loadPublishClassroomTree() {
     try {
         const res = await fetch('/api/classrooms');
+        if (!res.ok) throw Error('加载教室失败');
         const list = await res.json();
+        publishTreeReady = true;
         const container = document.getElementById('publishClassroomTree');
         container.innerHTML = '';
 
@@ -4236,9 +4298,9 @@ function getCsrf() {
 
 
     </script>
-    <script src="/static/recruit.js?v=9"></script>
-    <script src="/static/planner.js?v=9"></script>
-    <script src="/static/tutorial.js?v=5"></script>
+    <script src="/static/recruit.js?v=12"></script>
+    <script src="/static/planner.js?v=12"></script>
+    <script src="/static/tutorial.js?v=12"></script>
     <script src="/static/cet-management.js?v=1"></script>
     <script src="/static/graduates.js?v=1"></script>
 </body>
