@@ -1,11 +1,10 @@
-// The server resolves the full registration details when the student submits.
 function createProfileFill(form) {
     const phone = form.elements.phone;
     const hint = document.getElementById('profileHint');
     const fields = ['student_id','name','qq','gender'].map(key =>
         form.querySelector('[name="' + key + '"]').closest('.mb-3'));
     const experience = form.querySelectorAll('[name=has_experience]');
-    let timer, pending, match, filled;
+    let timer, pending, filled;
     try { localStorage.removeItem('kaowu.registration.v1'); } catch {}
 
     function message(text) {
@@ -15,40 +14,16 @@ function createProfileFill(form) {
     function reset() {
         clearTimeout(timer);
         pending?.abort();
-        pending = match = null;
+        pending = null;
         message('');
         if (filled) {
             for (const field of ['student_id','name','qq']) {
                 const input = form.elements.namedItem(field);
-                input.disabled = false;
                 input.value = '';
             }
-            form.querySelectorAll('[name=gender]').forEach(input=>input.disabled=false);
             form.elements.gender.value = '男';
             filled = false;
         }
-    }
-    function showProfile(number, profile) {
-        filled = true;
-        match = {number,ticket:profile.ticket};
-        for (const field of ['student_id','name','qq']) {
-            const input = form.elements.namedItem(field);
-            input.value = profile[field];
-            input.disabled = !!profile.ticket;
-        }
-        form.elements.gender.value = profile.gender;
-        form.querySelectorAll('[name=gender]').forEach(input=>input.disabled=!!profile.ticket);
-        if (!profile.ticket) {
-            message('已填入上次报名资料，可直接修改。');
-            return;
-        }
-        message('沿用上次资料，部分数字已隐藏。');
-        const edit = document.createElement('button');
-        edit.type = 'button';
-        edit.className = 'btn btn-light btn-sm ms-2';
-        edit.textContent = '改为手填';
-        edit.onclick = () => { reset(); form.elements.student_id.focus(); };
-        hint.append(edit);
     }
     async function lookup(number) {
         const request = pending = new AbortController();
@@ -60,8 +35,13 @@ function createProfileFill(form) {
             if (!res.ok) throw Error();
             const {profile} = await res.json();
             if (request.signal.aborted || phone.value !== number) return;
-            if (profile) showProfile(number,profile);
-            else message('未找到可沿用的资料，请手动填写。');
+            if (profile) {
+                filled = true;
+                for (const key of ['student_id','name','qq','gender']) {
+                    form.elements.namedItem(key).value = profile[key];
+                }
+                message('已填入上次报名资料，可直接修改。');
+            } else message('未找到可沿用的资料，请手动填写。');
         } catch {
             if (!request.signal.aborted) message('暂时无法回填，请手动填写。');
         }
@@ -79,5 +59,5 @@ function createProfileFill(form) {
     for (const group of fields) group.addEventListener('input',()=>{
         if (!filled) reset();
     });
-    return {reset,ticket:()=>match?.number === phone.value ? match.ticket : null};
+    return {reset};
 }

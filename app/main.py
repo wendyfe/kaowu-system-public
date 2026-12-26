@@ -1799,31 +1799,13 @@ def limit_registration(action: str, request: Request, student_id: str, phone: st
 
 
 _profile_key = SECRET_KEY.encode() if SECRET_KEY != "kaowu_2026_secret" else secrets.token_bytes(32)
+# Accept previously issued tickets until open registration forms expire.
 profile_signer = URLSafeTimedSerializer(_profile_key, salt="registration-profile-v1")
-device_signer = URLSafeTimedSerializer(_profile_key, salt="registration-device-v1")
-DEVICE_LIFETIME = 90 * 86400
+
 
 
 def profile_digest(*fields):
     return hmac.digest(_profile_key, json.dumps(fields, ensure_ascii=False).encode(), 'sha256').hex()
-
-
-def remember_device(response, request, phone, student_id, name, gender, qq):
-    # A cookie can only redisplay the exact fields supplied by this browser.
-    digest = profile_digest("device", phone, student_id, name, gender, qq)
-    response.set_cookie("kaowu_profile", device_signer.dumps(digest), max_age=DEVICE_LIFETIME,
-                        path="/api/reg", httponly=True, samesite="strict",
-                        secure=request.url.hostname not in ("localhost", "127.0.0.1", "testserver"))
-    return response
-
-
-def familiar_device(request, phone, row):
-    try:
-        digest = device_signer.loads(request.cookies.get("kaowu_profile", ""), max_age=DEVICE_LIFETIME)
-    except BadData:
-        return False
-    return secrets.compare_digest(digest, profile_digest("device", phone, row.student_id, row.name, row.gender, row.qq))
-
 
 
 def latest_phone_profile(db: Session, phone: str):
@@ -1843,14 +1825,8 @@ def registration_profile(request: Request, phone: str = Form(...), student_id: s
     limit_registration("profile", request, student_id, phone)
     if not student_id:
         row = latest_phone_profile(db, phone)
-        profile = None
-        if row and familiar_device(request, phone, row):
-            profile = {"name": row.name, "student_id": row.student_id, "gender": row.gender, "qq": row.qq}
-        elif row:
-            profile = {"name": row.name[:1] + "＊" if len(row.name)>1 else "＊",
-                       "student_id": "******" + row.student_id[-2:],
-                       "gender": row.gender, "qq": "****" + (row.qq[-2:] if len(row.qq)>4 else ""),
-                       "ticket": profile_signer.dumps(profile_digest("reuse", *row))}
+        profile = ({"name": row.name, "student_id": row.student_id,
+                    "gender": row.gender, "qq": row.qq} if row else None)
         return JSONResponse({"profile": profile}, headers={"Cache-Control": "no-store"})
 
     # Older open tabs still submit the original two-field request.
@@ -1960,10 +1936,7 @@ async def student_register(
         "training_required": bool(recruit.training_required),
     }
 
-    response = JSONResponse(result, headers={"Cache-Control":"no-store"})
-    if not profile_ticket and not reuse_qq:
-        remember_device(response, request, phone, student_id, name, gender, qq)
-    return response
+    return JSONResponse(result, headers={"Cache-Control":"no-store"})
 
 
 def payment_cipher():

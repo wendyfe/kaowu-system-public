@@ -221,27 +221,25 @@ with m.SessionLocal() as db:
 
     phone = '13000000005'
     profile = ok(c.post(lookup,data={'phone':phone}))['profile']
-    assert profile['name']=='学＊' and profile['student_id']=='******05' and profile['qq']=='****00'
-    assert set(profile)=={'name','student_id','qq','gender','ticket'}
-    fields = dict(recruitment_id=3,phone=phone,profile_ticket=profile['ticket'])
+    assert profile == dict(name='学员5',student_id='00000005',qq='10000',gender='男')
+    fields = dict(recruitment_id=3,phone=phone,**profile)
     assert c.post('/api/reg',data=fields).status_code == 422
     fields['has_experience']='true'
-    assert c.post('/api/reg',data={**fields,'phone':'13000000004'}).status_code == 409
-    assert c.post('/api/reg',data={**fields,'profile_ticket':'invalid'}).status_code == 409
     result=ok(c.post('/api/reg',data=fields))
     assert 'student_id' not in result and 'qq' not in result
     with m.SessionLocal() as db:
         reg = db.get(m.Registration,result['reg_id'])
         assert (reg.name,reg.student_id,reg.gender,reg.qq)==('学员5','00000005','男','10000')
         assert reg.has_experience and not reg.bank_account
-    assert c.post('/api/reg',data=fields).status_code == 409
+    assert c.post('/api/reg',data=fields).status_code == 400
 
     student = TestClient(m.app)
     person = dict(phone='13750000088',student_id='88001234',name='示例',qq='09871234',gender='女')
     registration = ok(student.post('/api/reg',data=dict(**person,has_experience='true',recruitment_id=3)))
     phone_only = dict(phone=person['phone'])
     assert ok(student.post(lookup,data=phone_only))['profile'] == {k:v for k,v in person.items() if k!='phone'}
-    assert ok(c.post(lookup,data=phone_only))['profile']['qq']=='****34'
+    fresh = TestClient(m.app)
+    assert ok(fresh.post(lookup,data=phone_only))['profile'] == {k:v for k,v in person.items() if k!='phone'}
     sent = []
     m.send_verify_email = lambda destination,code,*,payment=False: sent.append((destination,code,payment))
     def pay(action, **extra):

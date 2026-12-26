@@ -370,26 +370,42 @@ def check_profile_fill(page, origin):
     page.goto(origin+'/student')
     page.select_option('#examSelect','90')
     page.fill('#regPhone','13000000002')
-    page.get_by_text('沿用上次资料',exact=False).wait_for()
-    assert page.locator('#regStudentId').is_disabled()
-    assert page.input_value('#regStudentId') == '******02'
-    assert page.input_value('#regQQ') == '****67'
+    page.get_by_text('已填入上次报名资料',exact=False).wait_for()
+    assert page.locator('#regStudentId').is_editable()
+    assert page.input_value('#regName') == '李四'
+    assert page.input_value('#regStudentId') == '00000002'
+    assert page.input_value('#regQQ') == '01234567'
     assert '01234567' not in page.locator('#profileHint').inner_text()
     assert not page.locator('#regForm [name=has_experience]:checked').count()
     assert not page.locator('#regForm').evaluate('f=>f.checkValidity()')
+    # Radios in an unanswered group all match :indeterminate. Only a checked radio is purple.
+    def highlighted():
+        return page.evaluate('''() => {
+            const color = el => getComputedStyle(el).backgroundColor;
+            const selected = color(document.querySelector('#regForm [name=gender]:checked'));
+            return [...document.querySelectorAll('#regForm [name=has_experience]')]
+                .filter(el => color(el) === selected).map(el => el.id);
+        }''')
+    assert highlighted() == []
+    page.check('#experienced')
+    page.wait_for_timeout(300)
+    assert highlighted() == ['experienced']
     page.check('#newStudent')
+    page.wait_for_timeout(300)
+    assert highlighted() == ['newStudent']
     page.evaluate('loadExamList()')
     assert page.locator('#regForm').evaluate('f=>f.checkValidity()')
     with page.expect_request('**/api/reg') as submit:
         page.locator('#regForm [type=submit]').click()
-    assert b'profile_ticket' in submit.value.post_data_buffer and b'student_id' not in submit.value.post_data_buffer
+    assert b'00000002' in submit.value.post_data_buffer and b'01234567' in submit.value.post_data_buffer
     page.wait_for_function("document.querySelector('#regPhone').value === ''")
     page.fill('#regPhone','13000000002')
-    page.get_by_role('button',name='改为手填').click()
+    page.get_by_text('已填入上次报名资料',exact=False).wait_for()
     assert page.locator('#regName').is_visible()
     page.check('#experienced')
     page.fill('#regPhone','13911112222')
     page.get_by_text('未找到可沿用',exact=False).wait_for()
+    assert all(not page.input_value(selector) for selector in ['#regName','#regStudentId','#regQQ'])
     assert not page.locator('#regForm [name=has_experience]:checked').count()
     page.route('**/api/reg/profile',lambda r:r.fulfill(status=429,json={}))
     page.fill('#regPhone','13911113333')
