@@ -18,8 +18,8 @@
     const roster = () => seat.content_mode.value === 'roster';
     const summaries = {
         exams: () => by('examSummary').textContent,
-        register: () => by('examSelect').selectedOptions[0]?.textContent || '',
-        learning: () => '学习进度 ' + by('progressBar').textContent,
+        register: () => by('examSelect').selectedOptions[0]?.dataset.examName || '',
+        learning: () => '学习进度 ' + by('learningProgress').textContent,
         classroomImport: () => by('importFile').files[0]?.name || 'Excel',
 
         videos: () => document.querySelector('[data-fold="videos"]').dataset.summary || '',
@@ -46,7 +46,7 @@
         const collapse = make('button','fold-bulk','全部收起');
         expand.type = collapse.type = 'button';
         actions.append(expand,collapse);
-        bar.append(make('span','',stack.dataset.stack), actions);
+        bar.append(stack.querySelector(':scope > [data-stack-link]') || make('span','',stack.dataset.stack), actions);
         if (sections.length > 1 && stack.dataset.stack) stack.prepend(bar);
         const units = [];
         const update = () => {
@@ -130,10 +130,12 @@
     const query = by('myRegForm');
     if (query) {
         const jump = () => {
-            if (location.hash !== '#myRegForm') return;
-            reveal('myRegForm');
-            query.closest('[data-fold]').scrollIntoView({block:'start'});
-            by('myStudentId').focus({preventScroll:true});
+            const register = location.hash === '#regForm';
+            if (!register && location.hash !== '#myRegForm') return;
+            const target = register ? by('regForm') : query;
+            reveal(target.id);
+            target.closest('[data-fold]').scrollIntoView({block:'start'});
+            by(register ? 'examSelect' : 'myStudentId').focus({preventScroll:true});
         };
         window.addEventListener('hashchange',jump);
         document.querySelector('a[href="#myRegForm"]').addEventListener('click',jump);

@@ -30,8 +30,8 @@ async function openPlanner(exam) {
         if(history.length>30) history.shift();
         fn(); swap=null; render();
     }
-    function autoPeople(redo) {
-        if (redo && !confirm('重排会清除未锁定组的人员及教室安排，保存前可撤销。')) return;
+    async function autoPeople(redo) {
+        if (redo && !await showConfirm('重排未锁定组','重排会清除未锁定组的人员及教室安排，保存前可撤销。')) return;
         edit(()=>{
             if(redo) draft.groups=draft.groups.filter(g=>g.locked);
             const pool=free();
@@ -111,7 +111,7 @@ async function openPlanner(exam) {
         target.ondrop=e=>{
             e.preventDefault();
             const id=Number(e.dataTransfer.getData('text/plain'));
-            if(person(id)) try { assign('member_ids',id,g); } catch(err){alert(err.message);}
+            if(person(id)) try { assign('member_ids',id,g); } catch(err){showToast(err.message,'danger');}
         };
     }
     function leader(title,zone) {
@@ -125,7 +125,7 @@ async function openPlanner(exam) {
         return box;
     }
     async function save(publish) {
-        if(!confirm(publish?'立即向学生发布当前安排？':base.is_finalized?'保存草稿会撤下已发布安排，确定继续？':'保存草稿？')) return;
+        if(!await showConfirm(publish?'发布分组':'保存草稿',publish?'立即向学生发布当前安排？':base.is_finalized?'保存草稿会撤下已发布安排，确定继续？':'保存草稿？')) return;
         const finish=window.auroraBusy?.(publish?'正在发布分组':'正在保存草稿');
         try {
             base=await api(url+'/plan',{base,...draft,publish},'PUT');
@@ -134,7 +134,7 @@ async function openPlanner(exam) {
         } finally { finish?.(); }
     }
     reset();
-    open(exam.exam_name+' · 分组管理',()=>!history.length||confirm('放弃未保存的分组调整？'));
+    open(exam.exam_name+' · 分组管理',()=>!history.length||showConfirm('退出分组','放弃未保存的分组调整？',true));
     const state=el('span'), summary=el('p'), heads=el('div','','kwbar'), bar=el('div','','kwbar');
     const search=input('姓名、学号、组号或教室',render);
     const size=select([['2','2 人一组'],['3','3 人一组'],['4','4 人一组']],render);
@@ -148,9 +148,9 @@ async function openPlanner(exam) {
     const experience=flag('新老搭配',true), gender=flag('男女搭配',true), issues=flag('仅异常',false);
     header.append(state,btn('撤销',()=>{if(history.length){draft=history.pop();swap=null;render();}}),
         btn('保存草稿',()=>save(false)),btn('发布分组',()=>save(true),'primary'),
-        btn('导出考务安排',()=>{
+        btn('导出考务安排',async()=>{
             if(history.length) throw Error('请先保存修改');
-            if(base.is_finalized||confirm('当前为未发布草稿，仍然导出？')) location.href=url+'/grouping-result/export';
+            if(base.is_finalized||await showConfirm('导出考务安排','当前为未发布草稿，仍然导出？')) location.href=url+'/grouping-result/export';
         }));
     bar.append(size,btn('分配剩余人员',()=>autoPeople(false)),btn('重排未锁定组',()=>autoPeople(true)),
         btn('自动分教室',autoRooms),btn('＋ 新增小组',()=>edit(()=>{active=draft.groups.push(group())-1;})),
@@ -219,7 +219,7 @@ async function openPlanner(exam) {
                 drop(card,g);
                 card.append(btn(title,()=>{active=i;render();},active===i?'primary':'light'),
                     btn(g.locked?'解锁':'锁定',()=>edit(()=>g.locked=!g.locked),'light'),
-                    btn('删除',()=>{if(!g.locked&&confirm('解散该组并释放成员和教室？'))edit(()=>draft.groups.splice(i,1));},'outline-danger'),
+                    btn('删除',async()=>{if(!g.locked&&await showConfirm('解散小组','解散该组并释放成员和教室？',true))edit(()=>draft.groups.splice(i,1));},'outline-danger'),
                     ' '+g.member_ids.length+' 人 · '+weight(g)+' 考场');
                 g.member_ids.forEach(id=>{
                     const r=person(id);

@@ -11,18 +11,13 @@ const kw = (() => {
             panel.oncancel = null;
         }
     });
-    function el(tag, text = '', cls = '') {
-        const node = document.createElement(tag);
-        node.textContent = text;
-        node.className = cls;
-        return node;
-    }
+    const el = KaowuUI.node;
     function btn(label, fn, style = 'outline-primary') {
         const b = el('button', label, 'btn btn-sm btn-' + style);
         b.type = 'button';
         b.onclick = async () => {
             b.disabled = true;
-            try { await fn(); } catch (err) { alert(err.message); }
+            try { await fn(); } catch (err) { showToast(err.message,'danger'); }
             finally { b.disabled = false; }
         };
         return b;
@@ -52,8 +47,9 @@ const kw = (() => {
         return data;
     }
     function open(title, allowClose = () => true) {
-        panel.oncancel = e => { if (!allowClose()) e.preventDefault(); };
-        header.replaceChildren(btn('← 返回', () => { if (allowClose()) panel.close(); }, 'light'), el('strong', title));
+        panel.oncancel = e => { e.preventDefault(); close(); };
+        const close = async () => { if (await allowClose()) panel.close(); };
+        header.replaceChildren(btn('← 返回', close, 'light'), el('strong', title));
         filters.replaceChildren();
         main.className = '';
         main.replaceChildren();
@@ -65,15 +61,26 @@ const kw = (() => {
         f.autocomplete = 'off';
         const save = el('button', caption, 'btn btn-primary');
         footer.append(btn('取消', () => entry.close(), 'light'), save);
-        f.append(el('h4', title), footer);
+        const error = el('div', '', 'alert alert-danger wide mb-0');
+        error.setAttribute('role', 'alert');
+        error.hidden = true;
+        const heading = el('h4', title);
+        heading.id = 'entryTitle';
+        entry.setAttribute('aria-labelledby', heading.id);
+        f.append(heading, footer);
         f.onsubmit = async e => {
             e.preventDefault();
             save.disabled = true;
+            error.hidden = true;
             try {
-                await submit(Object.fromEntries(new FormData(f)), f);
+                if (await submit(Object.fromEntries(new FormData(f)), f) === false) return;
                 entry.close();
-            } catch (err) { alert(err.message); }
-            finally { save.disabled = false; }
+            } catch (err) {
+                error.textContent = err.message;
+                error.hidden = false;
+                footer.before(error);
+                error.scrollIntoView({block:'nearest'});
+            } finally { save.disabled = false; }
         };
         entry.replaceChildren(f);
         entry.showModal();
@@ -97,9 +104,9 @@ const kw = (() => {
         const next = form(replace ? '替换 ' + old.name + ' · 保留组别与职务' : edit ? '编辑 ' + old.name : '补录人员', async data => {
             const successor = Number(data.successor);
             if (edit && (data.name!==old.name || data.student_id!==old.student_id) &&
-                !confirm('仅限纠正本人信息，原有银行卡和培训记录将保留。若人员变更请取消并使用换人。确认纠正？')) return;
-            if (replace && !confirm(successor ? '原成员退出，已有人员接替，正式名单减少一人。确认交接所有职务？' :
-                '原成员退出，新成员接替其分组及职务，人数不变。确认替换？')) throw Error('未替换');
+                !await showConfirm('更正人员信息','仅限纠正本人信息，原有银行卡和培训记录将保留。若人员变更请取消并使用换人。确认纠正？')) return false;
+            if (replace && !await showConfirm('确认替换',successor ? '原成员退出，已有人员接替，正式名单减少一人。确认交接所有职务？' :
+                '原成员退出，新成员接替其分组及职务，人数不变。确认替换？', true)) return false;
             data.has_experience = data.experience === '有';
             await api(path(exam.id) + '/people', {action, id:old?.id, rows:[data], successor, base:plan});
             await refresh();
@@ -127,16 +134,6 @@ const kw = (() => {
         next('bank_name','开户网点全称','','text',!edit);
         next('note','备注',source.note,'text',false);
         if (edit && source.masked) entry.querySelector('footer').before(el('p',source.bank_name + ' ' + source.masked));
-    }
-    function pager(page, size, total, go) {
-        const nav = el('nav','','d-flex align-items-center justify-content-center gap-3 my-2');
-        if (total <= size) return nav;
-        const pages = Math.ceil(total / size);
-        const prev = btn('上一页',()=>go(page-1)), next = btn('下一页',()=>go(page+1));
-        prev.disabled = page === 1;
-        next.disabled = page === pages;
-        nav.append(prev,el('span',page+' / '+pages+' 页 · 共 '+total+' 人'),next);
-        return nav;
     }
     async function roster(exam) {
         const url = path(exam.id);
@@ -181,11 +178,14 @@ const kw = (() => {
                 check.checked=chosen.has(r.id);
                 check.onchange=()=>{check.checked ? chosen.add(r.id) : chosen.delete(r.id); update(); all.checked=current.every(x=>chosen.has(x.id));};
                 row.insertCell().append(check);
-                for (const v of [r.name,r.student_id,r.gender,r.phone,r.qq,r.has_experience?'有':'无',r.training_status,r.masked||'待补填',r.note]) row.insertCell().textContent=v;
+                for (const v of [r.name,r.student_id,r.gender,r.phone,r.qq,r.has_experience?'有':'无']) row.insertCell().textContent=v;
+                row.insertCell().append(KaowuUI.trainingBadge(r));
+                row.insertCell().textContent = r.masked || '待补填';
+                row.insertCell().textContent = r.note || '';
                 row.insertCell().append(btn('编辑',()=>person(exam,'edit',r,plan,refresh),'light'),btn('换人',()=>person(exam,'replace',r,plan,refresh)));
             }
             main.replaceChildren(table);
-            pages.replaceChildren(pager(page,size,visible.length,value=>{
+            pages.replaceChildren(KaowuUI.pager(page,size,visible.length,value=>{
                 page=value;
                 render();
                 main.scrollTop=0;
@@ -210,7 +210,7 @@ const kw = (() => {
         }
         header.append(btn('补录',()=>person(exam,'add',null,plan,refresh)),btn('批量导入',batch),
             btn('导出名单',async ()=>{
-                if (!confirm((chosen.size?'仅导出勾选的 '+chosen.size+' 人':'导出完整人员名单（不受筛选影响）')+'，含完整银行卡号，请妥善保管。')) return;
+                if (!await showConfirm('导出名单',(chosen.size?'仅导出勾选的 '+chosen.size+' 人':'导出完整人员名单（不受筛选影响）')+'，含完整银行卡号，请妥善保管。')) return;
                 const ids = chosen.size ? '?ids='+[...chosen].join(',') : '';
                 const finish = window.auroraBusy?.('正在生成名单');
                 try {
@@ -220,7 +220,7 @@ const kw = (() => {
                         throw Error(error.detail||'导出失败，请检查名单或登录状态');
                     }
                     const warnings = decodeURIComponent(response.headers.get('X-Roster-Warning')||'');
-                    if (response.headers.get('X-Roster-Issues')==='1' && !confirm(warnings+'。建议核对后造工作费，仍要下载？')) return;
+                    if (response.headers.get('X-Roster-Issues')==='1' && !await showConfirm('核对收款资料',warnings+'。建议核对后造工作费，仍要下载？')) return;
                     const link=el('a');
                     link.href=URL.createObjectURL(await response.blob());
                     link.download=exam.exam_name+'-人员信息.xlsx';
@@ -230,7 +230,7 @@ const kw = (() => {
             },'primary'));
         bar.append(search,...options,count,btn('全选筛选结果',()=>{visible.forEach(r=>chosen.add(r.id));render();}),
             btn('清空勾选',()=>{chosen.clear();render();}),btn('复制手机号',()=>copy('phone')),btn('复制QQ',()=>copy('qq')),btn('移除',async()=>{
-            if (!chosen.size || !confirm('移除已选 '+chosen.size+' 人及其培训和收款资料？')) return;
+            if (!chosen.size || !await showConfirm('移除人员','移除已选 '+chosen.size+' 人及其培训和收款资料？',true)) return;
             await api(url+'/people',{action:'remove',ids:[...chosen],base:plan});
             await refresh(); loadRecruitList();
         },'outline-danger'));
@@ -242,7 +242,7 @@ const kw = (() => {
         window.kaowuFolds?.mount(filters);
         render();
     }
-    return {by,el,btn,pager,select,input,api,open,form,header,filters,main,person,roster,path};
+    return {by,el,btn,select,input,api,open,form,header,filters,main,person,roster,path};
 })();
 
 function filterExams(list) {
@@ -402,14 +402,14 @@ function recruitActions(td,x) {
             if (action==='编辑') openEditPanel(x.id,x.exam_name,x.need_num,x.end_time,x.qq_group,x.has_floor_supervisors,x.training_required);
             if (action==='开启'||action==='关闭') await toggleRecruit(x.id,x.exam_name,action);
             if (action==='删除空项目') await deleteRecruit(x.id,x.exam_name,x.registered);
-            if (action.includes('归档') && confirm(action+'后报名保持关闭，确定继续？')) await manage({archive:!x.archived});
+            if (action.includes('归档') && await showConfirm(action,action+'后报名保持关闭，确定继续？')) await manage({archive:!x.archived});
             if (action==='扩招 / 延期') {
                 const add=form('扩招或延期 · 有余量时重新开放报名',d=>manage({extra:Number(d.extra),end:d.end}));
                 add('extra','追加名额','0','number').min=0;
                 add('end','新截止时间',x.end_time?.replace(' ','T')||'','datetime-local',false);
             }
             if (action==='复制招募') {
-                if (hasPublishDraft() && !confirm('复制招募会覆盖当前未发布的内容，确定继续？')) return;
+                if (hasPublishDraft() && !await showConfirm('复制招募','复制招募会覆盖当前未发布的内容，确定继续？',true)) return;
                 const f=by('addRecruitForm');
                 f.elements.exam_name.value=x.exam_name+'（副本）';
                 f.elements.need_num.value=x.need_num;
@@ -422,7 +422,7 @@ function recruitActions(td,x) {
                 publishTreeReady=false;
                 setPublishOpen(true);
             }
-        } catch(err) { alert(err.message); }
+        } catch(err) { showToast(err.message,'danger'); }
     }
     td.append(btn('名单',()=>kw.roster(x),'primary'),btn('分组',()=>openPlanner(x)),menu);
 }

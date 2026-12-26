@@ -7,24 +7,14 @@
     <title>考务工作人员报名 - 考务报名管理系统</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="/static/style.css?v=3" rel="stylesheet">
-    <link rel="stylesheet" href="/static/aurora.css?v=14">
-    <link rel="preload" as="script" href="/static/folds.js?v=12">
-    <link rel="stylesheet" href="/static/folds.css?v=12">
-    <script defer src="/static/aurora.js?v=12"></script>
+    <link rel="stylesheet" href="/static/aurora.css?v=18">
+    <link rel="preload" as="script" href="/static/folds.js?v=18">
+    <link rel="stylesheet" href="/static/folds.css?v=17">
+    <script defer src="/static/aurora.js?v=17"></script>
     <script>document.documentElement.classList.add('folds-pending')</script>
 </head>
 
 <body class="page-student">
-
-    <!-- Toast 提示容器 -->
-    <div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 9999">
-        <div id="toast" class="toast align-items-center border-0" role="alert" aria-live="assertive" aria-atomic="true">
-            <div class="d-flex">
-                <div class="toast-body" id="toastMessage"></div>
-                <button type="button" class="btn-close me-2 m-auto" data-bs-dismiss="toast" aria-label="关闭"></button>
-            </div>
-        </div>
-    </div>
 
     <header class="header">
         <div class="container">
@@ -33,25 +23,21 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M2 9 12 4 22 9 12 14Z M6 11v6q6 5 12 0v-6M21 9v7"/></svg>
                     考务中心
                 </a>
-                <a class="aur-link" href="/training">培训视频 ↗</a>
+                <a class="aur-link" href="/training">考务培训 ↗</a>
             </div>
             <div class="aur-hero">
                 <img class="aur-art" src="/static/aurora.svg" alt="">
                 <h1>学生报名</h1>
-                <p>报名、查询与取消报名</p>
+                <p>已报名的同学可在「我的报名」查看考务安排</p>
             </div>
         </div>
     </header>
 
     <div class="content-wrapper">
         <div class="container mt-5 mb-5">
-            <div class="tip">
-                输入手机号，自动沿用上次报名资料。本次考务经验请自己选择。
-            </div>
-
-            <div class="d-flex justify-content-end mb-2"><a href="#myRegForm" class="aur-link">查询报名 ↓</a></div>
             <div data-stack="报名与查询">
-            <div data-fold="register" data-title="报名信息" data-icon="quiz">
+            <a href="#myRegForm" class="aur-link" data-stack-link>我的报名 ↓</a>
+            <div data-fold="register" data-title="我要报名" data-icon="quiz">
             <form id="regForm" method="post" action="/api/reg">
                 <div class="mb-3">
                     <label class="form-label" for="examSelect">考试项目</label>
@@ -86,8 +72,8 @@
                         <label class="form-check-label" for="studentFemale">女</label>
                     </div>
                 </div>
-                <div class="mb-4">
-                    <label class="form-label d-block">是否有经验</label>
+                <div class="mb-4" id="experienceGroup" role="radiogroup" aria-labelledby="experienceLabel" aria-describedby="experienceError" aria-required="true">
+                    <span class="form-label d-block" id="experienceLabel">是否有考务经验</span>
                     <div class="form-check form-check-inline">
                         <input class="form-check-input" type="radio" id="experienced" name="has_experience" value="true" required>
                         <label class="form-check-label" for="experienced">有</label>
@@ -96,31 +82,32 @@
                         <input class="form-check-input" type="radio" id="newStudent" name="has_experience" value="false" required>
                         <label class="form-check-label" for="newStudent">无</label>
                     </div>
+                    <div id="experienceError" class="mt-2 small fw-semibold" role="alert" hidden>请选择是否有考务经验</div>
                 </div>
                 <button type="submit" class="btn btn-custom w-100">提交报名</button>
             </form>
         </div>
 <!-- end regForm card -->
 
-        <div data-fold="lookup" data-title="查询我的报名记录" data-icon="folder" data-closed>
+        <div data-fold="lookup" data-title="我的报名" data-icon="folder" data-closed>
             <form id="myRegForm" class="mb-4">
                 <div class="mb-3">
-                    <label class="form-label">学号</label>
+                    <label class="form-label" for="myStudentId">学号</label>
                     <input type="text" id="myStudentId" class="form-control" placeholder="8位数字学号" required>
                 </div>
                 <div class="mb-3">
-                    <label class="form-label">手机号</label>
+                    <label class="form-label" for="myPhone">手机号</label>
                     <input type="text" id="myPhone" class="form-control" placeholder="11位数字手机号" required>
                 </div>
-                <button type="submit" class="btn btn-custom w-100">查询</button>
+                <button type="submit" class="btn btn-custom w-100">查询报名记录</button>
             </form>
             <div id="myList"></div>
         </div>
         </div>
 
     </div>
-    <dialog id="paymentDialog" class="border-0 rounded shadow p-4" style="width:min(92vw, 460px)">
-        <h4>收款信息</h4>
+    <dialog id="paymentDialog" aria-labelledby="paymentTitle" class="border-0 rounded shadow p-4" style="width:min(92vw, 460px)">
+        <h4 id="paymentTitle">收款信息</h4>
         <p class="text-muted small">用于发放考务工作费。报名名额已保留，可稍后再填。</p>
         <label id="paymentStudentLabel" class="form-label w-100">学号
             <input id="paymentStudent" class="form-control" inputmode="numeric" autocomplete="off" placeholder="8 位学号">
@@ -146,8 +133,10 @@
             <label class="form-label w-100">银行卡号
                 <input name="bank_account" class="form-control" inputmode="numeric" autocomplete="off" required>
             </label>
-            <button type="submit" class="btn btn-custom">保存新卡</button>
-            <button type="button" id="paymentClose" class="btn btn-outline-secondary">关闭</button>
+            <div class="dialog-actions">
+                <button type="button" id="paymentClose" class="btn btn-outline-secondary">关闭</button>
+                <button type="submit" class="btn btn-custom">保存新卡</button>
+            </div>
         </form>
     </dialog>
 
@@ -162,10 +151,10 @@
                 <div class="modal-body">
                     <input type="hidden" id="cancelRegId">
                     <div class="mb-3">
-                        <label class="form-label">QQ邮箱验证码</label>
+                        <label class="form-label" for="verifyCode">QQ邮箱验证码</label>
                         <input type="text" id="verifyCode" class="form-control" placeholder="输入收到的6位验证码" required>
                     </div>
-                    <button type="button" id="sendCodeBtn" class="btn btn-custom w-100 mb-3">发送验证码到QQ邮箱</button>
+                    <button type="button" id="sendCodeBtn" class="btn btn-outline-primary w-100 mb-3">发送验证码到QQ邮箱</button>
                     <button type="button" id="confirmCancelBtn" class="btn btn-danger w-100">确认取消</button>
                 </div>
             </div>
@@ -173,24 +162,24 @@
     </div>
 
     <!-- 报名成功弹窗 -->
-    <div class="modal fade" id="qqGroupModal" tabindex="-1">
-        <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal fade" id="qqGroupModal" tabindex="-1" aria-labelledby="signupSuccessTitle">
+        <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
-                <div class="modal-body text-center py-4 px-4">
-                    <div style="font-size:48px;margin-bottom:12px;">✅</div>
-                    <h4 class="mb-2">报名成功！</h4>
-                    <p class="text-muted mb-3" id="qqGroupExamName" style="font-size:15px;"></p>
-
-                    <div id="qqGroupPanel" style="background:#e8f5e9;border-radius:12px;padding:20px;margin-bottom:16px;">
-                        <div style="font-size:14px;color:#2e7d32;margin-bottom:12px;">📢 请加入考务工作QQ群</div>
-                        <a id="qqGroupJumpLink" href="#" target="_blank" class="btn btn-success btn-lg mb-2">一键加入QQ群</a>
-                        <div style="font-size:13px;color:#555;word-break:break-all;">
-                            加群链接：<span id="qqGroupLinkText" style="color:#0d6efd;"></span>
-                        </div>
+                <div class="modal-body text-center p-4">
+                    <svg class="success-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>
+                    </svg>
+                    <h4 id="signupSuccessTitle">报名成功</h4>
+                    <p class="text-muted text-break" id="qqGroupExamName"></p>
+                    <div id="qqGroupPanel">
+                        <a id="qqGroupJumpLink" href="#" target="_blank" rel="noopener" class="btn btn-primary w-100">加入考务 QQ 群</a>
+                        <div class="small text-muted mt-2" id="qqGroupLinkText"></div>
                     </div>
-                    <button type="button" id="qqGroupDismissBtn" class="btn btn-custom px-5">知道了</button>
-                    <button type="button" id="paymentAfterReg" class="btn btn-outline-primary" hidden>补填收款信息</button>
-                    <a id="trainingAfterRegLink" href="/training" class="btn btn-outline-primary px-5 ms-2">进入培训</a>
+                    <div class="signup-actions">
+                        <button type="button" id="paymentAfterReg" class="btn btn-outline-primary" hidden>填写收款信息</button>
+                        <a id="trainingAfterRegLink" href="/training" class="btn btn-outline-primary">进入培训</a>
+                        <button type="button" id="qqGroupDismissBtn" class="btn btn-light">关闭</button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -204,7 +193,8 @@
         </div>
     </footer>
 
-    <script src="/static/folds.js?v=12"></script>
+    <script src="/static/ui.js?v=18"></script>
+    <script src="/static/folds.js?v=18"></script>
     <script src="/static/profile-fill.js?v=4"></script>
     <script>document.documentElement.classList.remove('folds-pending')</script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
@@ -230,21 +220,6 @@
             }
         }
 
-        function showToast(message, type) {
-            const toastEl = document.getElementById('toast');
-            const toastBody = document.getElementById('toastMessage');
-            toastBody.textContent = message;
-            toastEl.className = 'toast align-items-center border-0 text-bg-' + (type || 'info');
-            bootstrap.Toast.getOrCreateInstance(toastEl).show();
-        }
-
-        function showConfirm(title, message) {
-            return new Promise((resolve) => {
-                if (confirm(title + '\n\n' + message)) resolve(true);
-                else resolve(false);
-            });
-        }
-
         // ========== QQ群跳转弹窗 ==========
         let qqGroupModalInstance = null;
 
@@ -256,7 +231,8 @@
             const examSelect = document.getElementById('examSelect');
             const selectedOpt = examSelect.options[examSelect.selectedIndex];
             const examName = selectedOpt ? selectedOpt.dataset.examName || '' : '';
-            document.getElementById('qqGroupExamName').textContent = `「${examName}」`;
+            document.getElementById('qqGroupExamName').textContent = examName;
+            if (!isSafeQQGroupUrl(qqGroup)) qqGroup = '';
             document.getElementById('qqGroupPanel').hidden = !qqGroup;
             document.getElementById('qqGroupJumpLink').href = qqGroup || '#';
             document.getElementById('qqGroupLinkText').textContent = qqGroup;
@@ -272,7 +248,7 @@
 
         async function enterTraining(regId, studentId, phone) {
             if (!studentId) {
-                studentId = prompt('请输入学号进入培训');
+                studentId = await showConfirm('进入培训','请输入报名时使用的学号。',false,{inputLabel:'学号'});
                 if (!studentId) return;
             }
             const formData = new FormData();
@@ -309,19 +285,33 @@
             else examField.removeAttribute('aria-invalid');
         }
 
+        const experienceGroup = document.getElementById('experienceGroup');
+        function setExperienceError(show) {
+            document.getElementById('experienceError').hidden = !show;
+            if (show) experienceGroup.setAttribute('aria-invalid','true');
+            else experienceGroup.removeAttribute('aria-invalid');
+        }
+        experienceGroup.addEventListener('change', () => setExperienceError(false));
+        regForm.elements.phone.addEventListener('input', () => setExperienceError(false));
+
         // Native validation runs before submit. Keep the first missing field in view.
         regForm.addEventListener('invalid', event => {
-            if (examField.value) return;
+            const field = event.target;
+            if (examField.value && field.name !== 'has_experience') return;
             event.preventDefault();
-            if (event.target !== examField) return;
-            setExamError(examStatus);
-            examField.focus({preventScroll:true});
-            examField.scrollIntoView({block:'center', behavior:'instant'});
+            if (field !== regForm.querySelector(':invalid')) return;
+            if (field === examField) setExamError(examStatus);
+            else setExperienceError(true);
+            field.focus({preventScroll:true});
+            field.scrollIntoView({block:'center', behavior:'instant'});
         }, true);
         examField.addEventListener('change', () => {
             setExamError(examField.value ? '' : examStatus);
         });
-        regForm.addEventListener('reset', () => setExamError());
+        regForm.addEventListener('reset', () => {
+            setExamError();
+            setExperienceError(false);
+        });
 
         async function loadExamList() {
             try {
@@ -454,7 +444,7 @@
                 const fields = Object.fromEntries(new FormData(form));
                 const action = verification.hidden ? 'save' : 'change';
                 let data = await requestPayment(action, fields);
-                if (data?.confirm_branch && confirm('开户行只填写到分行。请核对银行 App 显示的开户网点；确认全称无误后继续。')) {
+                if (data?.confirm_branch && await showConfirm('核对开户网点','开户行只填写到分行。请核对银行 App 显示的开户网点；确认全称无误后继续。')) {
                     data = await requestPayment(action, {...fields, confirm_branch: true});
                 }
                 if (data?.saved) finish();
@@ -500,8 +490,8 @@
                     if (data.qq_group || data.payment_required) {
                         showQQGroupModal(data.qq_group, trainingRequired);
                     } else if (trainingRequired && !data.payment_required) {
-                        setTimeout(() => {
-                            if (confirm('报名成功，是否现在学习培训视频？')) {
+                        setTimeout(async () => {
+                            if (await showConfirm('报名成功','是否现在学习培训视频？')) {
                                 enterTraining(data.reg_id, regStudentId, regPhone);
                             }
                         }, 300);
@@ -561,11 +551,11 @@
                         const count = data.data.length;
                         const header = document.createElement("div");
                         header.className = "mb-3 fw-bold";
-                        header.innerHTML = `查询到你有 <span class="text-primary">${count}</span> 个成功报名项目：`;
+                        header.textContent = `已报名 ${count} 场考试`;
                         container.appendChild(header);
 
                         const ol = document.createElement("ol");
-                        ol.className = "list-group list-group-numbered mb-3";
+                        ol.className = "list-group mb-3";
 
                         data.data.forEach((item) => {
                             const li = document.createElement("li");
@@ -632,12 +622,11 @@
                                 const jumpLink = document.createElement("a");
                                 jumpLink.href = item.qq_group;
                                 jumpLink.target = "_blank";
-                                jumpLink.className = "btn btn-success btn-sm me-2";
+                                jumpLink.className = "btn btn-outline-primary btn-sm me-2";
                                 jumpLink.textContent = "一键加群";
                                 rgc2.appendChild(jumpLink);
                                 const linkInfo = document.createElement("span");
-                                linkInfo.style.color = "#6c757d";
-                                linkInfo.style.fontSize = "12px";
+                                linkInfo.className = "text-muted small text-break";
                                 linkInfo.textContent = item.qq_group;
                                 rgc2.appendChild(linkInfo);
                                 rowGroup.appendChild(rgc1);
@@ -647,7 +636,7 @@
 
                             if (item.can_cancel) {
                                 const btn = document.createElement("button");
-                                btn.className = "btn btn-danger btn-sm";
+                                btn.className = "btn btn-outline-danger btn-sm me-2 mt-2";
                                 btn.textContent = "取消报名";
                                 btn.addEventListener("click", function() {
                                     openCancelModal(item.reg_id, item.recruit_id, item.qq);
@@ -655,8 +644,8 @@
                                 li.appendChild(btn);
                             } else {
                                 const badge = document.createElement("span");
-                                badge.className = "badge bg-secondary";
-                                badge.textContent = "已截止，无法取消";
+                                badge.className = "badge bg-secondary me-2";
+                                badge.textContent = "当前无法取消报名";
                                 li.appendChild(badge);
                             }
 
@@ -664,7 +653,7 @@
                                 const payment = document.createElement('button');
                                 payment.type = 'button';
                                 payment.className = 'btn btn-outline-primary btn-sm mt-2';
-                                payment.textContent = item.payment_completed ? '查看或修改收款信息' : '补填收款信息';
+                                payment.textContent = item.payment_completed ? '查看或修改收款信息' : '填写收款信息';
                                 payment.onclick = () => openPayment(item.reg_id, formData.get('student_id'), formData.get('phone'));
                                 li.appendChild(payment);
                             }
@@ -672,9 +661,8 @@
                             if (item.training_required !== false) {
                                 const trainingWrap = document.createElement("div");
                                 trainingWrap.className = "mt-3 pt-3 border-top d-flex flex-wrap align-items-center gap-2";
-                                const trainingStatus = document.createElement("span");
-                                trainingStatus.className = "badge " + (item.is_completed ? "bg-success" : item.max_watched_seconds > 0 ? "bg-primary" : "bg-secondary");
-                                trainingStatus.textContent = `培训：${item.training_status || '未开始'} ${item.progress_pct || 0}%`;
+                                const trainingStatus = KaowuUI.trainingBadge(item);
+                                trainingStatus.textContent = `培训：${trainingStatus.textContent} ${item.progress_pct || 0}%`;
                                 trainingWrap.appendChild(trainingStatus);
 
                                 const trainingText = document.createElement("span");
@@ -685,9 +673,10 @@
                                 const trainingBtn = document.createElement("button");
                                 trainingBtn.type = "button";
                                 trainingBtn.className = "btn btn-outline-primary btn-sm ms-auto";
-                                trainingBtn.textContent = item.is_completed ? "复习培训视频" : "继续学习培训";
+                                trainingBtn.textContent = item.is_completed ? "复习培训视频" :
+                                    item.max_watched_seconds > 0 ? "继续学习" : "开始培训";
                                 trainingBtn.addEventListener("click", function() {
-                                    enterTraining(item.reg_id, document.getElementById("myStudentId").value, document.getElementById("myPhone").value);
+                                    enterTraining(item.reg_id, formData.get('student_id'), formData.get('phone'));
                                 });
                                 trainingWrap.appendChild(trainingBtn);
                                 li.appendChild(trainingWrap);
@@ -713,7 +702,7 @@
                 console.error(err);
             } finally {
                 submitBtn.disabled = false;
-                submitBtn.textContent = "查询";
+                submitBtn.textContent = "查询报名记录";
             }
         });
 

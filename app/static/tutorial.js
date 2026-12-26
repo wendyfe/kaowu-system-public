@@ -17,13 +17,16 @@ async function loadTutorial(previewId, questionRequest) {
         const mock=el('input'), label=el('label');
         mock.type='checkbox'; label.append(mock,' 模拟节点题');
         const asked=new Set();
-        player.ontimeupdate=()=>{
+        player.ontimeupdate=async()=>{
             if(!mock.checked||player.paused)return;
             const q=questions.find(q=>q.is_active&&!asked.has(q.id)&&player.currentTime>=q.trigger_seconds);
             if(!q)return;
             asked.add(q.id);player.pause();
-            const answer=prompt(q.prompt+'\n'+q.options.map((v,i)=>(i+1)+'. '+v).join('\n')+'\n输入选项序号');
-            if(answer!==null) alert(Number(answer)===q.correct_option_index+1?'回答正确':'正确答案为 '+q.options[q.correct_option_index]);
+            const answer=await showConfirm('模拟节点题',q.prompt+'\n'+q.options.map((v,i)=>(i+1)+'. '+v).join('\n'),false,{inputLabel:'选项序号',accept:'提交答案'});
+            if(answer!==null) {
+                const correct = Number(answer) === q.correct_option_index + 1;
+                showToast(correct ? '回答正确' : '正确答案为 '+q.options[q.correct_option_index], correct ? 'success' : 'warning');
+            }
         };
         function preview() {
             asked.clear();
@@ -65,7 +68,7 @@ async function loadTutorial(previewId, questionRequest) {
             if(local)file.accept='video/mp4';
         }
         bar.append(target,source,btn('应用视频',async()=>{
-            if(!confirm('确认应用到「'+target.selectedOptions[0].text+'」？请先核对视频时长及节点题。'))return;
+            if(!await showConfirm('应用视频','确认应用到「'+target.selectedOptions[0].text+'」？请先核对视频时长及节点题。'))return;
             await api(url+'/'+source.value,{recruit_id:Number(target.value)},'PUT');
             if(target.value==='0')data.default=Number(source.value);
             else data.bindings[target.value]=Number(source.value);

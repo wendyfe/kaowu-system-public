@@ -4,57 +4,8 @@ const graduateManager = (() => {
     const editor = el('gradEditor');
     const groupKeys = ['education_level', 'college', 'major'];
     let labels = {}, batches = [], editing, files = [], checked, revision = 0, listRequest = 0;
-    const node = (tag, text, css) => {
-        const result = document.createElement(tag);
-        if (text != null) result.textContent = text;
-        if (css) result.className = css;
-        return result;
-    };
-    function notice(text, type = 'danger') {
-        const box = el('gradMessage');
-        box.hidden = !text;
-        box.className = 'alert alert-' + type;
-        box.textContent = text;
-        if (text) box.scrollIntoView({block:'nearest'});
-    }
-    function run(fn) {
-        return async event => {
-            event?.preventDefault();
-            const button = event?.currentTarget;
-            if (button?.tagName === 'BUTTON') button.disabled = true;
-            notice('');
-            try { await fn(); }
-            catch (err) { notice(err.message); }
-            finally { if (button?.tagName === 'BUTTON') button.disabled = false; }
-        };
-    }
-    function button(label, fn, style = 'primary') {
-        const b = node('button', label, 'btn btn-sm btn-outline-' + style);
-        b.type = 'button';
-        b.onclick = run(fn);
-        return b;
-    }
-    function table(headers, rows) {
-        const wrap = node('div', null, 'table-responsive');
-        if (!rows.length) return node('p', '暂无符合条件的记录', 'text-muted my-3');
-        const t = node('table', null, 'table table-hover align-middle small');
-        const head = t.createTHead().insertRow();
-        headers.forEach(h => head.append(node('th', h, 'text-nowrap')));
-        const body = t.createTBody();
-        for (const row of rows) {
-            const tr = body.insertRow();
-            for (const value of row) {
-                const td = tr.insertCell();
-                if (Array.isArray(value)) {
-                    const bar = node('div', null, 'd-flex gap-1 text-nowrap');
-                    bar.append(...value);
-                    td.append(bar);
-                } else td.textContent = value ?? '—';
-            }
-        }
-        wrap.append(t);
-        return wrap;
-    }
+    const {node, table} = KaowuUI;
+    const {notice, run, button, pageControls} = KaowuUI.toolActions('gradMessage');
     async function api(path, body, binary = false) {
         const options = {cache: 'no-store', headers: {}};
         if (body) {
@@ -92,11 +43,7 @@ const graduateManager = (() => {
         batches = data.batches;
         const sum = key => batches.reduce((n,b) => n + b[key], 0);
         const totals = [['已有届别', batches.length], ['毕业生总人次', sum('total')], ['本科', sum('bachelor')], ['专科', sum('junior')]];
-        el('gradTotals').replaceChildren(...totals.map(([title,n]) => {
-            const col = node('div', null, 'col');
-            col.append(node('div', title, 'small text-secondary'), node('strong', n.toLocaleString(), 'fs-4'));
-            return col;
-        }));
+        KaowuUI.totals(el('gradTotals'), totals);
         const grade = fields.grade.value;
         fields.grade.replaceChildren(...batches.map(b => new Option(b.grade, b.grade)));
         if (batches.some(b => b.grade === grade)) fields.grade.value = grade;
@@ -105,8 +52,8 @@ const graduateManager = (() => {
                 button('查看', () => { fields.grade.value=b.grade; clearFilters(); return students(); }),
                 button('导出', () => exportRows({grade:b.grade}), 'success'),
                 button('更新', () => startImport(b.grade), 'secondary'),
-                button('删除', () => {
-                    const confirm = window.prompt(`将移除 ${b.grade} 的 ${b.total} 人，届别将从累计通过率选项中移除。请输入完整届别名称确认。`);
+                button('删除', async () => {
+                    const confirm = await showConfirm('删除届别',`将移除 ${b.grade} 的 ${b.total} 人，届别将从累计通过率选项中移除。请输入完整届别名称确认。`,true,{inputLabel:'届别名称',accept:'下一步'});
                     if (confirm !== null) return change({grade:b.grade, action:'删除届别', confirm});
                 }, 'danger')
             ]])));
@@ -137,11 +84,7 @@ const graduateManager = (() => {
             button('编辑', () => edit(r.id)),
             button('删除', () => change({grade,action:'删除学生',id:r.id,version:r.version}, r.name+' '+r.student_no),'danger')
         ]])));
-        const prev = button('上一页', () => students(page-1)), next = button('下一页', () => students(page+1));
-        page = data.page;
-        prev.disabled = page <= 1;
-        next.disabled = page*30 >= data.total;
-        el('gradPaging').append(`共 ${data.total} 人 · 第 ${page} 页`,prev,next);
+        el('gradPaging').append(pageControls(data, students));
     }
     async function edit(id) {
         const grade = fields.grade.value;

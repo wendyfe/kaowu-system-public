@@ -8,29 +8,6 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <link href="/static/style.css?v=3" rel="stylesheet">
     <style>
-        /* Flatpickr 与 Bootstrap 风格统一 */
-        .flatpickr-input {
-            background-color: #fff !important;
-        }
-        .flatpickr-calendar {
-            box-shadow: 0 8px 24px rgba(0,0,0,0.12) !important;
-            border-radius: 10px !important;
-            border: none !important;
-            margin-top: 4px;
-        }
-        .flatpickr-day.selected,
-        .flatpickr-day.startRange,
-        .flatpickr-day.endRange,
-        .flatpickr-day.inRange {
-            background: #0d6efd !important;
-            border-color: #0d6efd !important;
-        }
-        .flatpickr-day.today {
-            border-color: #0d6efd !important;
-        }
-        .flatpickr-current-month .flatpickr-monthDropdown-months:hover {
-            background: transparent !important;
-        }
         .draggable-group:hover {
             box-shadow: 0 2px 8px rgba(0,0,0,0.1) !important;
             transition: box-shadow 0.2s;
@@ -43,7 +20,7 @@
             transition: border-color 0.15s;
         }
         .group-classroom-drop.sortable-target {
-            border-color: #0d6efd !important;
+            border-color: var(--violet) !important;
             background: rgba(13,110,253,0.04);
         }
         #classroomPool, #groupPool {
@@ -53,9 +30,9 @@
         .classroom-building-toggle {
             width: 100%;
             border: 1px solid #dee2e6;
-            background: #fff;
-            color: #212529;
-            border-radius: 8px;
+            background: var(--frost);
+            color: var(--ink);
+            border-radius: var(--inner-radius);
             padding: 10px 12px;
             display: flex;
             align-items: center;
@@ -63,7 +40,7 @@
             text-align: left;
         }
         .classroom-building-toggle:hover {
-            background: #f8f9fa;
+            background: var(--frost);
         }
         .classroom-building-toggle .chevron {
             transition: transform 0.15s ease;
@@ -76,21 +53,12 @@
             border-top: 0;
             border-radius: 0 0 8px 8px;
             padding: 12px;
-            background: #fff;
+            background: var(--frost);
         }
         #adminTabContent {
             flex: 1 0 auto;
         }
-        .tool-card {
-            border: 1px solid #e9ecef;
-            border-radius: 8px;
-            padding: 24px;
-            background: #fff;
-        }
-        .tool-card h4 {
-            font-size: 1.05rem;
-            margin-bottom: 0.5rem;
-        }
+        .tool-card { padding:24px }
         .tool-card .form-text {
             line-height: 1.6;
         }
@@ -106,14 +74,6 @@
             grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 10px;
         }
-        .invigilator-rule,
-        .invigilator-stat,
-        .invigilator-file-row,
-        .invigilator-progress {
-            border: 1px solid #e9ecef;
-            border-radius: 8px;
-            background: #f8f9fa;
-        }
         .invigilator-rule {
             padding: 12px;
             min-height: 82px;
@@ -122,13 +82,13 @@
         .invigilator-stat strong {
             display: block;
             font-size: 0.88rem;
-            color: #212529;
+            color: var(--ink);
         }
         .invigilator-rule span,
         .invigilator-stat span {
             display: block;
             margin-top: 4px;
-            color: #6c757d;
+            color: var(--muted);
             font-size: 0.82rem;
             line-height: 1.45;
         }
@@ -159,23 +119,13 @@
             margin-top: 12px;
         }
         .invigilator-step {
-            border-radius: 8px;
+            border-radius: var(--inner-radius);
             padding: 9px 8px;
             text-align: center;
-            color: #6c757d;
-            background: #fff;
-            border: 1px solid #e9ecef;
+            color: var(--muted);
+            background: var(--frost);
+            border: 1px solid var(--hair);
             font-size: 0.82rem;
-        }
-        .invigilator-step.active {
-            border-color: #0d6efd;
-            color: #0d6efd;
-            background: #f1f5ff;
-        }
-        .invigilator-step.done {
-            border-color: #198754;
-            color: #198754;
-            background: #f0fff7;
         }
         .invigilator-stat {
             padding: 12px;
@@ -185,13 +135,13 @@
         }
         .invigilator-draft-banner,
         .invigilator-table-wrap {
-            border: 1px solid #e9ecef;
-            border-radius: 8px;
-            background: #fff;
+            border: 1px solid var(--hair);
+            border-radius: var(--inner-radius);
+            background: var(--frost);
         }
         .invigilator-draft-banner {
             padding: 12px;
-            background: #fff8e6;
+            background: var(--warning-bg);
             border-color: #ffe7a3;
         }
         .invigilator-table-wrap {
@@ -205,15 +155,15 @@
         .invigilator-slot {
             min-height: 42px;
             border: 1px dashed #ced4da;
-            border-radius: 8px;
+            border-radius: var(--inner-radius);
             padding: 4px;
-            background: #fff;
+            background: var(--frost);
         }
         .invigilator-person {
             border: 1px solid #dbe3ef;
-            border-radius: 8px;
+            border-radius: var(--inner-radius);
             padding: 6px 8px;
-            background: #f8fbff;
+            background: var(--frost);
             cursor: grab;
             line-height: 1.25;
         }
@@ -226,15 +176,15 @@
         }
         .invigilator-person span {
             display: block;
-            color: #6c757d;
+            color: var(--muted);
             font-size: 0.74rem;
             margin-top: 2px;
         }
         .invigilator-row-warning {
-            background: #fff8e6;
+            background: var(--warning-bg);
         }
         .invigilator-row-danger {
-            background: #fff1f1;
+            background: var(--danger-bg);
         }
         .invigilator-badges {
             display: flex;
@@ -242,20 +192,8 @@
             flex-wrap: wrap;
         }
         .invigilator-save-status {
-            color: #6c757d;
+            color: var(--muted);
             font-size: 0.82rem;
-        }
-        .training-summary-card {
-            appearance: none;
-            background: #fff;
-            transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
-        }
-        .training-summary-card:hover {
-            border-color: #86b7fe !important;
-            box-shadow: 0 0.25rem 0.75rem rgba(13, 110, 253, 0.08);
-        }
-        .training-summary-card.active {
-            background: #f8fbff;
         }
         @media (max-width: 992px) {
             .invigilator-workspace {
@@ -275,9 +213,9 @@
             gap: 16px;
         }
         .tool-tile {
-            border: 1px solid #e9ecef;
-            border-radius: 8px;
-            background: #fff;
+            border: 1px solid var(--hair);
+            border-radius: var(--inner-radius);
+            background: var(--frost);
             padding: 22px 18px;
             min-height: 150px;
             width: 100%;
@@ -286,18 +224,13 @@
             align-items: center;
             justify-content: center;
             gap: 14px;
-            color: #212529;
+            color: var(--ink);
             transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
-        }
-        .tool-tile:hover {
-            border-color: #0d6efd;
-            box-shadow: 0 8px 24px rgba(13, 110, 253, 0.12);
-            transform: translateY(-1px);
         }
         .tool-icon {
             width: 52px;
             height: 52px;
-            border-radius: 8px;
+            border-radius: var(--inner-radius);
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -323,58 +256,26 @@
             margin: 0;
             font-size: 1.25rem;
         }
-        .tool-lock-panel {
-            max-width: 460px;
-            margin: 0 auto;
-        }
         .tool-mode-group {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
             gap: 10px;
         }
         .tool-precheck-box {
-            border: 1px solid #e9ecef;
-            border-radius: 8px;
-            background: #f8f9fa;
+            border: 1px solid var(--hair);
+            border-radius: var(--inner-radius);
+            background: var(--frost);
             padding: 14px;
         }
     </style>
     <link rel="stylesheet" href="/static/recruit.css">
-    <link rel="stylesheet" href="/static/aurora.css?v=16">
-    <link rel="preload" as="script" href="/static/folds.js?v=14">
-    <link rel="stylesheet" href="/static/folds.css?v=14">
-    <script defer src="/static/aurora.js?v=14"></script>
+    <link rel="stylesheet" href="/static/aurora.css?v=18">
+    <link rel="preload" as="script" href="/static/folds.js?v=18">
+    <link rel="stylesheet" href="/static/folds.css?v=17">
+    <script defer src="/static/aurora.js?v=17"></script>
     <script>document.documentElement.classList.add('folds-pending')</script>
 </head>
 <body class="page-admin">
-
-    <!-- Toast 提示容器 -->
-    <div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 9999">
-        <div id="toast" class="toast align-items-center border-0" role="alert" aria-live="assertive" aria-atomic="true">
-            <div class="d-flex">
-                <div class="toast-body" id="toastMessage"></div>
-                <button type="button" class="btn-close me-2 m-auto" data-bs-dismiss="toast" aria-label="关闭"></button>
-            </div>
-        </div>
-    </div>
-
-    <!-- 确认操作模态框 -->
-    <div class="modal fade" id="confirmModal" tabindex="-1">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="confirmTitle">确认操作</h5>
-                    <button type="button" class="btn-close" aria-label="关闭" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body" id="confirmMessage"></div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-                    <button type="button" class="btn btn-primary" id="confirmBtn">确定</button>
-                </div>
-            </div>
-        </div>
-    </div>
-
 
     <!-- 编辑招募侧滑面板 -->
     <div class="offcanvas offcanvas-end" tabindex="-1" id="editOffcanvas">
@@ -437,7 +338,7 @@
                 </div>
             </div>
 
-            <div class="d-grid gap-2 mt-4" style="position: sticky; bottom: 0; background: #fff; padding-top: 1rem;">
+            <div class="d-grid gap-2 mt-4 editor-actions">
                 <button class="btn btn-custom" id="editConfirmBtn">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: -3px; margin-right: 4px">
                         <polyline points="20 6 9 17 4 12"/>
@@ -596,10 +497,10 @@
             <div class="container mt-4 mb-5">
                         <div class="training-filter-actions d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2 mb-3">
                             <h2 class="h5 fw-bold mb-0 me-auto text-nowrap">培训进度总览</h2>
-                            <select aria-label="招募项目" id="trainingRecruitFilter" class="form-select form-select-sm">
+                            <select aria-label="招募项目" id="trainingRecruitFilter" class="form-select">
                                 <option disabled selected value="">正在加载招募…</option>
                             </select>
-                            <button type="button" id="refreshTrainingBtn" class="btn btn-sm btn-outline-primary text-nowrap flex-shrink-0">刷新</button>
+                            <button type="button" id="refreshTrainingBtn" class="btn btn-outline-secondary text-nowrap flex-shrink-0">刷新</button>
                         </div>
                 <div class="training-stats mb-4">
                     <div class="col"><button type="button" class="card p-3 w-100 text-start border training-summary-card active" data-training-status-filter="all"><span class="text-muted small">培训人数</span><span class="fs-4 fw-bold" id="trainingTotal">—</span></button></div>
@@ -728,7 +629,7 @@
                 <div>
                     <div class="d-flex justify-content-between align-items-center mb-3">
                         <h3 class="mb-0 fs-5 fw-bold">教室列表</h3>
-                        <button class="btn btn-custom btn-sm" id="addClassroomBtn">+ 添加教室</button>
+                        <button class="btn btn-custom" id="addClassroomBtn">＋ 添加教室</button>
                     </div>
                     <div id="classroomList" data-stack="教学楼"></div>
                     <template id="roomCard">
@@ -739,9 +640,9 @@
                                 <span class="room-capacity"></span>
                             </div>
                             <div class="room-actions">
-                                <button type="button" class="btn classroom-edit">编辑</button>
-                                <button type="button" class="btn classroom-toggle"></button>
-                                <button type="button" class="btn classroom-delete">删除</button>
+                                <button type="button" class="btn btn-sm btn-outline-primary classroom-edit">编辑</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary classroom-toggle"></button>
+                                <button type="button" class="btn btn-sm btn-outline-danger classroom-delete">删除</button>
                             </div>
                         </article>
                     </template>
@@ -752,17 +653,17 @@
         <!-- 工具页 -->
         <div class="tab-pane fade" id="tools-panel" role="tabpanel">
             <div class="container mt-4 mb-5">
-                <div id="toolLockPanel" class="tool-card tool-lock-panel">
-                    <h3 class="mb-3" style="font-size:1.25rem;">工具页验证</h3>
+                <div id="toolLockPanel" class="card auth-panel">
+                    <h3>工具箱验证</h3>
                     <form id="toolPinForm">
                         <div class="mb-3">
-                            <label class="form-label">PIN 码</label>
+                            <label class="form-label" for="toolPinInput">PIN 码</label>
                             <input type="password" class="form-control" id="toolPinInput" name="pin" inputmode="numeric" autocomplete="off" required>
-                            <div class="form-text">PIN 码由服务器环境变量 KAOWU_TOOLS_PIN 维护。</div>
+
                         </div>
-                        <button type="submit" class="btn btn-custom" data-default-label="进入工具页">进入工具页</button>
+                        <button type="submit" class="btn btn-custom" data-default-label="进入工具箱">进入工具箱</button>
                     </form>
-                    <div id="toolPinNotConfigured" class="alert alert-warning mt-3 mb-0 d-none">工具页 PIN 未配置，请先在环境变量中设置 KAOWU_TOOLS_PIN。</div>
+                    <div id="toolPinNotConfigured" class="alert alert-warning mt-3 mb-0 d-none">工具箱尚未设置 PIN 码，请联系系统管理员。</div>
                 </div>
 
                 <div id="toolHome" class="d-none fold-stack" data-stack="工具分类">
@@ -1058,7 +959,7 @@
                                 管理员登录已失效。<a href="/admin/login" target="_blank" rel="noopener" class="alert-link">在新标签页重新登录</a>，再回到本页重试。若工具已锁定，请在新标签页解锁工具。
                             </div>
                             <section data-fold="print" data-title="打印预估与导出" data-icon="print">
-                            <div class="bg-light border rounded p-3 mb-3" aria-live="polite">
+                            <div class="tool-precheck-box p-3 mb-3" aria-live="polite">
                                 <div class="fw-semibold" id="seatEstimate"></div>
                                 <div class="small text-muted mt-1" id="seatSpec"></div>
                             </div>
@@ -1255,7 +1156,7 @@
                             <button class="btn btn-outline-success btn-sm" id="cetFilteredExport">导出筛选结果</button>
                         </div>
                         <div id="cetRows"></div>
-                        <div class="d-flex align-items-center gap-2 justify-content-end" id="cetPager"></div>
+                        <div id="cetPager"></div>
                     </section>
                     <section class="tool-card" id="cetHistory" data-cet-panel hidden>
                         <h4>变更记录</h4>
@@ -1373,7 +1274,7 @@
                         </form>
                         </section></div>
                         <div id="gradRows"></div>
-                        <div id="gradPaging" class="d-flex justify-content-end align-items-center gap-2"></div>
+                        <div id="gradPaging"></div>
                     </div>
                     <div id="gradImport" data-grad-panel data-stack hidden>
                         <div data-fold="gradFilesBox" data-title="导入毕业生名单" data-icon="folder">
@@ -1494,7 +1395,8 @@
         </div>
     </footer>
 
-    <script src="/static/folds.js?v=14"></script>
+    <script src="/static/ui.js?v=18"></script>
+    <script src="/static/folds.js?v=18"></script>
     <script>document.documentElement.classList.remove('folds-pending')</script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
@@ -1511,37 +1413,6 @@
                 '"': '&quot;',
                 "'": '&#39;'
             }[ch]));
-        }
-
-        function showToast(message, type) {
-            const toastEl = document.getElementById('toast');
-            const toastBody = document.getElementById('toastMessage');
-            toastBody.textContent = message;
-            toastEl.className = 'toast align-items-center border-0 text-bg-' + (type || 'info');
-            bootstrap.Toast.getOrCreateInstance(toastEl).show();
-        }
-
-        function showConfirm(title, message, destructive = false) {
-            return new Promise((resolve) => {
-                document.getElementById('confirmTitle').textContent = title;
-                document.getElementById('confirmMessage').textContent = message;
-                const btn = document.getElementById('confirmBtn');
-                btn.className = destructive ? 'btn btn-danger' : 'btn btn-primary';
-                const modalEl = document.getElementById('confirmModal');
-                const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-                btn.onclick = () => {
-                    modal.hide();
-                    resolve(true);
-                };
-                modalEl.addEventListener('hidden.bs.modal', () => resolve(false), { once: true });
-                modal.show();
-                // 确保 confirm 弹窗始终在其他 modal 之上
-                modalEl.style.zIndex = '9990';
-                setTimeout(() => {
-                    const backdrop = document.querySelector('.modal-backdrop:last-of-type');
-                    if (backdrop) backdrop.style.zIndex = '9985';
-                }, 50);
-            });
         }
 
         // ========== Flatpickr 初始化 ==========
@@ -1630,7 +1501,7 @@
             updateEditCount();
             const eIds = document.getElementById('editClassroomIds').value;
             const eModes = document.getElementById('editExamModes').value;
-            if (!eIds && currentEditOldData.rooms && confirm('确定清空已有教室吗？取消将保留原配置。')) formData.set('clear_rooms','1');
+            if (!eIds && currentEditOldData.rooms && await showConfirm('清空教室','确定清空已有教室吗？取消将保留原配置。',true)) formData.set('clear_rooms','1');
             if (eIds) {
                 formData.append('classroom_ids', eIds);
                 formData.append('exam_modes', eModes);
@@ -1829,7 +1700,7 @@
         }
 
         async function deleteTrainingQuestion(questionId) {
-            if (!confirm("确定删除这道题目吗？已记录的作答也会一起删除。")) return;
+            if (!await showConfirm("删除培训题目","确定删除这道题目吗？已记录的作答也会一起删除。",true)) return;
             try {
                 const res = await fetch(`/api/admin/training/questions/${questionId}`, {
                     method: "DELETE",
@@ -1866,25 +1737,16 @@
             const {el} = kw;
             rows.forEach(row => {
                 const tr = document.createElement('tr');
-                tr.dataset.state = row.is_completed ? 'completed' : row.max_watched_seconds > 0 ? 'learning' : 'not_started';
                 tr.insertCell().append(el('strong',row.name));
                 const studentId = tr.insertCell();
                 studentId.dataset.label = '学号';
                 studentId.textContent = row.student_id;
                 const status = tr.insertCell();
-                status.append(el('span',row.training_status || '未开始','training-state'));
+                status.append(KaowuUI.trainingBadge(row));
 
                 const progress = tr.insertCell();
-                progress.className = 'training-progress';
-                const line = el('div','','training-meter');
-                const track = el('span','','training-track');
-                track.setAttribute('aria-hidden','true');
-                const fill = el('span');
-                const pct = Math.min(100,Math.max(0,row.progress_pct || 0)) + '%';
-                fill.style.width = pct;
-                track.append(fill);
-                line.append(track,el('strong',pct));
-                progress.append(line);
+                progress.className = 'meter-cell';
+                KaowuUI.progress(progress, {label:'学习进度', value:row.progress_pct, completed:row.is_completed});
                 const exempt = row.is_completed && row.training_status?.includes('免看视频');
                 if (exempt) status.firstChild.textContent = '答题通过';
                 for (const [label,value] of [
@@ -2019,7 +1881,7 @@
                     ? trainingStates[trainingStatusFilter] : '未完成') + '手机号';
                 trainingMatches.textContent = trainingStates[trainingStatusFilter] + ' · 共 ' + result.matched + ' 条';
                 copyPhones.title = '复制当前筛选下所有页的未完成学员手机号，自动去重';
-                pager.append(kw.pager(result.page,result.page_size,result.matched,loadTrainingOverview));
+                pager.append(KaowuUI.pager(result.page,result.page_size,result.matched,loadTrainingOverview));
                 trainingOverviewRows = result.data || [];
                 renderTrainingOverviewRows();
             } catch (err) {
@@ -2083,15 +1945,9 @@
                     tr.appendChild(tdExam);
 
                     const tdReg = document.createElement("td");
-                    const fillRatio = item.need_num > 0 ? (item.registered / item.need_num * 100) : 0;
-                    tdReg.dataset.label = '已报名 / 计划';
-                    const count = document.createElement('span');
-                    count.textContent = item.registered + ' / ' + item.need_num;
-                    const bar = document.createElement('progress');
-                    bar.max = 100;
-                    bar.value = Math.min(fillRatio,100);
-                    bar.setAttribute('aria-label','报名进度');
-                    tdReg.append(count,bar);
+                    tdReg.className = 'meter-cell';
+                    tdReg.dataset.label = '报名进度';
+                    KaowuUI.progress(tdReg, {label:'报名进度', value:item.registered, total:item.need_num});
                     tr.appendChild(tdReg);
 
                     const tdEnd = document.createElement("td");
@@ -2104,11 +1960,11 @@
                     const tdStatus = document.createElement("td");
                     const statusBadge = document.createElement("span");
                     if (item.status.includes('进行')) {
-                        statusBadge.className = 'badge bg-success bg-opacity-10 text-success px-3 py-2';
+                        statusBadge.className = 'badge bg-success';
                     } else if (item.status.includes('截止') || item.status.includes('关闭')) {
-                        statusBadge.className = 'badge bg-secondary bg-opacity-10 text-secondary px-3 py-2';
+                        statusBadge.className = 'badge bg-secondary';
                     } else {
-                        statusBadge.className = 'badge bg-info bg-opacity-10 text-info px-3 py-2';
+                        statusBadge.className = 'badge bg-info';
                     }
                     statusBadge.textContent = item.status;
                     tdStatus.appendChild(statusBadge);
@@ -4458,10 +4314,10 @@ function getCsrf() {
 
 
     </script>
-    <script src="/static/recruit.js?v=14"></script>
-    <script src="/static/planner.js?v=14"></script>
-    <script src="/static/tutorial.js?v=14"></script>
-    <script src="/static/cet-management.js?v=1"></script>
-    <script src="/static/graduates.js?v=1"></script>
+    <script src="/static/recruit.js?v=18"></script>
+    <script src="/static/planner.js?v=18"></script>
+    <script src="/static/tutorial.js?v=18"></script>
+    <script src="/static/cet-management.js?v=18"></script>
+    <script src="/static/graduates.js?v=18"></script>
 </body>
 </html>

@@ -7,8 +7,8 @@
     <!-- 引入 Bootstrap CDN（无需本地依赖，快速美化） -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="/static/style.css?v=3" rel="stylesheet">
-    <link rel="stylesheet" href="/static/aurora.css?v=12">
-    <script defer src="/static/aurora.js?v=12"></script>
+    <link rel="stylesheet" href="/static/aurora.css?v=18">
+    <script defer src="/static/aurora.js?v=17"></script>
 </head>
 <body class="page-index">
     <!-- 头部 -->
@@ -43,9 +43,12 @@
                 <!-- 考生报名卡片 -->
                 <div class="col-md-5">
                     <div class="card p-5 text-center">
-                        <h3 class="card-title mb-4">学生报名入口</h3>
-                        <p class="text-muted mb-4">填写报名信息、查询或取消报名</p>
-                        <a href="/student" class="btn btn-custom w-100">进入学生报名</a>
+                        <h3 class="card-title mb-4">学生报名</h3>
+                        <p class="text-muted mb-4">报名参加考务工作，查看培训进度和分组安排</p>
+                        <div class="portal-actions">
+                            <a href="/student#regForm" class="btn btn-custom flex-fill">我要报名</a>
+                            <a href="/student#myRegForm" class="btn btn-outline-primary flex-fill">我的报名</a>
+                        </div>
                     </div>
                 </div>
             </div>

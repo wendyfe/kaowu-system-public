@@ -88,9 +88,20 @@ def smoke(client):
             page.locator('#entry [name='+name+']').select_option(value)
         assert page.locator('#entry form').evaluate('f=>f.checkValidity()')
         click('确认替换')
+        page.locator('.ui-confirm .btn-outline-secondary').click()
+        assert page.locator('#entry [name=name]').input_value() == '赵六'
+        page.route('**/api/recruit/1/people', lambda r:r.fulfill(status=409,json={'detail':'名单已更新'}), times=1)
+        click('确认替换')
+        page.get_by_role('dialog', name='确认替换').get_by_role('button', name='确定').click()
+        page.locator('#entry [role=alert]').wait_for()
+        assert page.locator('#entry [role=alert]').inner_text() == '名单已更新'
+        assert page.locator('#entry [name=name]').input_value() == '赵六'
+        click('确认替换')
+        page.get_by_role('dialog', name='确认替换').get_by_role('button', name='确定').click()
         page.get_by_text('赵六', exact=True).first.wait_for()
         with page.expect_download() as download:
             click('导出名单')
+            page.locator('.ui-confirm .btn-primary').click()
         from openpyxl import load_workbook
         with download.value.path().open('rb') as exported:
             rows = list(load_workbook(exported).active.values)
@@ -101,6 +112,7 @@ def smoke(client):
         click('分组')
         page.locator('.kwgroup').first.wait_for()
         click('重排未锁定组')
+        page.locator('.ui-confirm .btn-primary').click()
         groups = page.locator('[aria-controls="fold-plannerGroups"]')
         before = page.locator('.kwgroups').text_content()
         groups.click()
@@ -111,6 +123,7 @@ def smoke(client):
         click('撤销')
         with page.expect_response('**/api/recruit/1/plan') as response:
             click('发布分组')
+            page.locator('.ui-confirm .btn-primary').click()
         assert response.value.ok
         page.locator('#workspace header button:disabled').wait_for(state='detached')
         click('← 返回')
@@ -130,11 +143,11 @@ def smoke(client):
         assert page.locator('#training-tab.active').is_visible()
         page.locator('#trainingTable tbody tr').first.wait_for()
         assert page.locator('#trainingTotal').inner_text() == '2'
-        assert not page.locator('#trainingRecruitFilter option[value=""], .training-stats .training-track').count()
+        assert not page.locator('#trainingRecruitFilter option[value=""], .training-stats .ui-meter').count()
         assert page.locator('#trainingTable tbody tr').first.locator('td').count() == 8
         assert page.locator('.training-stats .card').evaluate_all(
             'cards=>cards.length===5 && new Set(cards.map(c=>c.offsetHeight)).size===1')
-        assert page.locator('.training-meter').first.evaluate('''line=>{
+        assert page.locator('#trainingTable .ui-meter').first.evaluate('''line=>{
             const [bar,label]=[...line.children].map(el=>el.getBoundingClientRect());
             return bar.right <= label.left && bar.top >= label.top && bar.bottom <= label.bottom;
         }''')
@@ -212,6 +225,9 @@ def smoke(client):
         check_publish_from_history(page, origin)
         check_large_lists(page, origin)
         check_aurora(page, origin)
+        check_progress_meters(page,origin)
+        check_shared_surfaces(page,origin)
+        check_tool_lists(page,origin)
         check_profile_fill(page,origin)
         assert not errors, errors
         browser.close()
@@ -319,6 +335,7 @@ def check_large_lists(page, origin):
     for suffix in ['?ids=1,51','']:
         with page.expect_request('**/api/export/1*') as request, page.expect_download():
             panel.get_by_text('导出名单',exact=True).click()
+            page.locator('.ui-confirm .btn-primary').click()
         assert request.value.url == origin+'/api/export/1'+suffix
         panel.get_by_text('清空勾选',exact=True).click()
     panel.get_by_text('← 返回',exact=True).click()
@@ -367,7 +384,29 @@ def check_profile_fill(page, origin):
     page.route('**/api/recruit/list',lambda r:r.fulfill(json=[
         dict(id=90,exam_name='回填测试',remaining=10,need_num=20,can_reuse_qq=True,end_time='不限时')]))
     page.route('**/api/reg',lambda r:r.fulfill(json=dict(reg_id=90,training_required=False,msg='测试成功')))
-    page.goto(origin+'/student')
+    page.goto(origin+'/')
+    page.set_viewport_size({'width':390,'height':700})
+    page.get_by_role('link',name='我的报名',exact=True).click()
+    page.locator('#myStudentId').wait_for()
+    assert page.locator('[aria-controls="fold-lookup"]').get_attribute('aria-label') == '我的报名'
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.route('**/api/my-registrations', lambda r:r.fulfill(json=dict(code=0,data=[
+        dict(reg_id=i,exam_name='测试项目',max_watched_seconds=i,is_completed=i==2,
+             payment_required=True,payment_completed=i==2) for i in range(3)])))
+    page.fill('#myStudentId','00000002')
+    page.fill('#myPhone','13000000002')
+    page.get_by_role('button',name='查询报名记录').click()
+    for name in ['开始培训','继续学习','复习培训视频','查看或修改收款信息']:
+        page.get_by_role('button',name=name,exact=True).wait_for()
+    assert page.get_by_role('button',name='填写收款信息').count() == 2
+    page.unroute('**/api/my-registrations')
+    page.get_by_role('button',name='全部收起').click()
+    page.goto(origin+'/')
+    page.get_by_role('link',name='我要报名',exact=True).click()
+    page.locator('#examSelect').wait_for()
+    assert page.locator('[aria-controls="fold-register"]').get_attribute('aria-label') == '我要报名'
+    assert page.locator('[data-fold="register"] .fold-summary').inner_text() == ''
+    page.set_viewport_size({'width':1430,'height':900})
     page.locator('#examSelect option[value="90"]').wait_for(state='attached')
     submit_button = page.locator('#regForm [type=submit]')
     submit_button.click()
@@ -383,6 +422,10 @@ def check_profile_fill(page, origin):
     assert page.input_value('#regQQ') == '01234567'
     assert '01234567' not in page.locator('#profileHint').inner_text()
     assert not page.locator('#regForm [name=has_experience]:checked').count()
+    assert page.locator('#experienceError').is_hidden()
+    submit_button.click()
+    assert page.locator('#experienceError').is_visible()
+    assert page.evaluate('document.activeElement.id') == 'experienced'
     assert not page.locator('#regForm').evaluate('f=>f.checkValidity()')
     # Radios in an unanswered group all match :indeterminate. Only a checked radio is purple.
     def highlighted():
@@ -396,6 +439,7 @@ def check_profile_fill(page, origin):
     page.check('#experienced')
     page.wait_for_timeout(300)
     assert highlighted() == ['experienced']
+    assert page.locator('#experienceError').is_hidden()
     page.check('#newStudent')
     page.wait_for_timeout(300)
     assert highlighted() == ['newStudent']
@@ -451,3 +495,155 @@ def check_profile_fill(page, origin):
     page.click('#paymentForm [type=submit]')
     page.locator('#paymentDialog').wait_for(state='hidden')
     assert actions == ['lookup','send_change_code','change']
+
+
+def check_shared_surfaces(page, origin):
+    # Compare rendered controls across routes, including dynamically mounted panels.
+    page.set_viewport_size({'width':1330, 'height':890})
+    def auth_metrics():
+        panel = page.locator('.auth-panel:visible')
+        panel.wait_for()
+        return panel.evaluate("""panel => {
+            const title = getComputedStyle(panel.querySelector('h3'));
+            const button = getComputedStyle(panel.querySelector('[type=submit]'));
+            return [panel.offsetWidth, getComputedStyle(panel).padding, title.fontSize,
+                    title.textAlign, button.height, button.borderRadius, button.backgroundImage];
+        }""")
+    page.goto(origin+'/admin/login')
+    expected = auth_metrics()
+    page.unroute('**/api/training/status')
+    page.goto(origin+'/training')
+    assert auth_metrics() == expected
+    page.route('**/api/tools/status', lambda r:r.fulfill(json=dict(configured=True, unlocked=False)))
+    page.goto(origin+'/admin')
+    heights = []
+    for tab in ['recruit', 'training', 'classroom', 'tools']:
+        page.click('#'+tab+'-tab')
+        page.locator('#'+tab+'-panel.show').wait_for()
+        heights.append(page.locator('.aur-hero').evaluate('hero=>hero.offsetHeight'))
+    assert len(set(heights)) == 1
+    assert auth_metrics() == expected
+    page.unroute('**/api/tools/status')
+    page.goto(origin+'/student')
+    page.set_viewport_size({'width':390, 'height':844})
+    page.evaluate("""() => {
+        document.getElementById('paymentAfterReg').hidden = false;
+        showQQGroupModal('https://qm.qq.com/q/'+'a'.repeat(100),true);
+    }""")
+    page.locator('#qqGroupModal.show').wait_for()
+    assert page.locator('#qqGroupModal .modal-body').evaluate('el=>el.scrollWidth<=el.clientWidth')
+    assert page.locator('.signup-actions > :visible').count() == 3
+    page.click('#qqGroupDismissBtn')
+    page.locator('#qqGroupModal').wait_for(state='hidden')
+
+
+def check_progress_meters(page, origin):
+    def metrics(selector, expected, percentage):
+        meter = page.locator(selector+' [role=progressbar]').first
+        meter.wait_for()
+        assert meter.inner_text() == expected
+        assert meter.get_attribute('aria-valuenow') == str(percentage)
+        return meter.evaluate("""meter => {
+            const [track, number] = meter.children;
+            const fill = track.firstElementChild;
+            const t = track.getBoundingClientRect(), n = number.getBoundingClientRect();
+            const pct = Number(meter.getAttribute('aria-valuenow'));
+            if (t.width < 20 || t.height !== 8 || t.right > n.left ||
+                Math.abs(t.top+t.height/2 - n.top-n.height/2) > 1 ||
+                Math.abs(fill.getBoundingClientRect().width - t.width*pct/100) > 1)
+                throw Error('进度条宽高、数值或对齐异常 '+JSON.stringify({pct,t,n,fill:fill.getBoundingClientRect(),width:innerWidth}));
+            return [getComputedStyle(track).borderRadius, getComputedStyle(track).backgroundColor,
+                    getComputedStyle(fill).backgroundImage, getComputedStyle(number).color,
+                    getComputedStyle(number).fontSize, getComputedStyle(number).fontWeight];
+        }""")
+
+    for width in [1330, 390]:
+        page.set_viewport_size({'width':width,'height':890})
+        page.goto(origin+'/admin')
+        page.locator('#recruitTable tbody tr').first.wait_for()
+        expected = {}
+        for n in [0, 6, 15, 16]:
+            page.evaluate("""n => renderRecruitList([{...window.latestRecruitList[0],
+                registered:n, need_num:15}])""", n)
+            pct = min(100, n*100//15)
+            style = metrics('#recruitTable', f'{n} / 15',pct)
+            if n == 16:
+                assert style == expected[100]
+            expected[pct] = style
+        assert expected[0] == expected[40] != expected[100]
+        page.evaluate("""renderRecruitList([{...window.latestRecruitList[0],
+            registered:0, need_num:0}])""")
+        assert metrics('#recruitTable', '0 / 0', 0) == expected[0]
+        page.click('#training-tab')
+        page.locator('#trainingTable tbody tr').first.wait_for()
+        for pct in [0,40,100]:
+            page.evaluate("""pct => {
+                trainingOverviewRows = [{...trainingOverviewRows[0],is_completed:pct===100,
+                    max_watched_seconds:pct,progress_pct:pct}];
+                renderTrainingOverviewRows();
+            }""",pct)
+            assert metrics('#trainingTable', f'{pct}%',pct) == expected[pct]
+        page.evaluate("""() => {
+            trainingOverviewRows[0].is_completed = false;
+            trainingOverviewRows[0].training_status = '学习中';
+            renderTrainingOverviewRows();
+        }""")
+        assert metrics('#trainingTable', '100%', 100) == expected[40]
+        assert page.locator('#trainingTable tbody .badge').first.inner_text() == '学习中'
+        page.goto(origin+'/training')
+        toggle = page.locator('[aria-controls="fold-learning"]')
+        toggle.wait_for()
+        if toggle.get_attribute('aria-expanded') != 'true':
+            toggle.click()
+        for pct in [40,100]:
+            page.evaluate("""pct => setProgress({duration_seconds:100, max_watched_seconds:pct,
+                is_completed:pct===100})""", pct)
+            assert metrics('#learningProgress', f'{pct}%',pct) == expected[pct]
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def check_tool_lists(page, origin):
+    # Both data tools must render the same state and respect their own request parameters.
+    tab = page.context.browser.new_page()
+    tab.context.add_cookies(page.context.cookies())
+    tab.set_viewport_size(dict(width=390,height=844))
+    tab.set_default_timeout(6000)
+    def respond(route):
+        path = route.request.url.split('/api/tools/')[-1]
+        params = route.request.post_data_json if route.request.post_data else {}
+        if path == 'status':
+            data = dict(configured=True, unlocked=True)
+        elif path == 'cet-data/overview':
+            data = dict(score_batches=[dict(id=1,batch_name='测试批次',record_count=31,exam_level='cet4')])
+        elif path == 'graduates/overview':
+            data = dict(labels={'name':'姓名'},batches=[dict(grade='测试届别',total=31,bachelor=31,junior=0)])
+        elif path in ('graduates/students','cet-scores/details'):
+            data = dict(total=31,page=params['page'],rows=[dict(name='测试学生'+str(params['page']))],
+                        colleges=[],groups=dict(college=[],major=[],education_level=[]))
+        else:
+            return route.abort()
+        route.fulfill(json=data)
+    tab.route('**/api/tools/**', respond)
+    try:
+        tab.goto(origin+'/admin')
+        tab.click('#tools-tab')
+        for tool, batch, rows, pager in [('toolCetScoresPage','cetScoreBatchList','cetRows','cetPager'),
+                                         ('toolGraduatesPage','gradList','gradRows','gradPaging')]:
+            tab.click('[data-tool-target='+tool+']')
+            table = tab.locator('#'+batch)
+            table.get_by_role('button', name='删除').click()
+            tab.locator('.ui-confirm input').wait_for()
+            tab.keyboard.press('Escape')
+            tab.locator('.ui-confirm').wait_for(state='detached')
+            table.get_by_role('button', name='查看').click()
+            nav = tab.locator('#'+pager+' .ui-pager')
+            nav.wait_for()
+            assert nav.get_by_text('上一页').is_disabled()
+            nav.get_by_text('下一页').click()
+            tab.locator('#'+rows).get_by_text('测试学生2').wait_for()
+            assert nav.get_by_text('下一页').is_disabled()
+            assert '2 / 2 页 · 共 31 人' in nav.inner_text()
+            assert tab.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            tab.locator('.tool-back:visible').click()
+    finally:
+        tab.close()

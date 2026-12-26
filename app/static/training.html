@@ -6,22 +6,13 @@
     <title>培训视频学习 - 考务报名管理系统</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="/static/style.css?v=3" rel="stylesheet">
-    <link rel="stylesheet" href="/static/aurora.css?v=12">
-    <link rel="preload" as="script" href="/static/folds.js?v=12">
-    <link rel="stylesheet" href="/static/folds.css?v=12">
-    <script defer src="/static/aurora.js?v=12"></script>
+    <link rel="stylesheet" href="/static/aurora.css?v=18">
+    <link rel="preload" as="script" href="/static/folds.js?v=18">
+    <link rel="stylesheet" href="/static/folds.css?v=17">
+    <script defer src="/static/aurora.js?v=17"></script>
     <script>document.documentElement.classList.add('folds-pending')</script>
 </head>
 <body class="page-training">
-    <div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 9999">
-        <div id="toast" class="toast align-items-center border-0" role="alert" aria-live="assertive" aria-atomic="true">
-            <div class="d-flex">
-                <div class="toast-body" id="toastMessage"></div>
-                <button type="button" class="btn-close me-2 m-auto" data-bs-dismiss="toast" aria-label="关闭"></button>
-            </div>
-        </div>
-    </div>
-
     <header class="header">
         <div class="container">
             <div class="aur-top">
@@ -29,7 +20,7 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M2 9 12 4 22 9 12 14Z M6 11v6q6 5 12 0v-6M21 9v7"/></svg>
                     考务中心
                 </a>
-                <a class="aur-link" href="/student">学生报名 ↗</a>
+                <a class="aur-link" href="/student#myRegForm">我的报名 ↗</a>
             </div>
             <div class="aur-hero">
                 <img class="aur-art" src="/static/aurora.svg" alt="">
@@ -41,21 +32,21 @@
 
     <div class="content-wrapper">
         <div class="container mt-5 mb-5">
-            <div id="authCard" class="card p-5 mb-4">
-                <h3 class="mb-4">身份验证</h3>
+            <div id="authCard" class="card auth-panel mb-4">
+                <h3 >身份验证</h3>
                 <form id="authForm">
                     <input type="hidden" id="registrationId">
                     <div class="mb-3">
-                        <label class="form-label">学号</label>
+                        <label class="form-label" for="studentId">学号</label>
                         <input type="text" id="studentId" class="form-control" placeholder="8位数字学号" required>
                     </div>
                     <div class="mb-4">
-                        <label class="form-label">手机号</label>
+                        <label class="form-label" for="phone">手机号</label>
                         <input type="text" id="phone" class="form-control" placeholder="11位数字手机号" required>
                     </div>
                     <button type="submit" class="btn btn-custom w-100">进入学习</button>
                 </form>
-                <div id="registrationChoices" class="mt-4"></div>
+                <div id="registrationChoices"></div>
             </div>
 
             <div id="learningCard" class="card p-4" style="display:none;">
@@ -80,7 +71,7 @@
 
                 <div class="row g-3 mt-3 align-items-center">
                     <div class="col-md-4">
-                        <label class="form-label">播放倍速</label>
+                        <label class="form-label" for="playbackRate">播放倍速</label>
                         <select id="playbackRate" class="form-select">
                             <option value="0.75">0.75x</option>
                             <option value="1" selected>1x</option>
@@ -90,10 +81,8 @@
                         </select>
                     </div>
                     <div class="col-md-8">
-                        <label class="form-label">学习进度</label>
-                        <div class="progress" style="height:18px;">
-                            <div id="progressBar" class="progress-bar" style="width:0%">0%</div>
-                        </div>
+                        <div class="form-label">学习进度</div>
+                        <div id="learningProgress">0%</div>
                         <div class="small text-muted mt-1" id="progressText"></div>
                     </div>
                 </div>
@@ -128,7 +117,8 @@
         </div>
     </footer>
 
-    <script src="/static/folds.js?v=12"></script>
+    <script src="/static/ui.js?v=18"></script>
+    <script src="/static/folds.js?v=18"></script>
     <script>document.documentElement.classList.remove('folds-pending')</script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script>
@@ -140,13 +130,6 @@
         let activeQuestion = null;
         let selectedOptionIndex = null;
         let questionModal = null;
-
-        function showToast(message, type) {
-            const toastEl = document.getElementById('toast');
-            document.getElementById('toastMessage').textContent = message;
-            toastEl.className = 'toast align-items-center border-0 text-bg-' + (type || 'info');
-            bootstrap.Toast.getOrCreateInstance(toastEl).show();
-        }
 
         function formatSeconds(value) {
             const seconds = Math.max(0, Math.floor(value || 0));
@@ -166,10 +149,9 @@
             lastSafeTime = maxWatched;
             const duration = data.duration_seconds || document.getElementById('trainingVideo').duration || 0;
             const pct = data.quiz_result === 'passed' ? 100 : duration ? Math.min(100, Math.round(maxWatched / duration * 1000) / 10) : (data.progress_pct || 0);
-            const bar = document.getElementById('progressBar');
-            bar.style.width = pct + '%';
-            bar.textContent = pct + '%';
-            bar.className = 'progress-bar ' + (data.is_completed ? 'bg-success' : 'bg-primary');
+            KaowuUI.progress(document.getElementById('learningProgress'), {
+                label:'学习进度', value:pct, completed:data.is_completed || data.quiz_result === 'passed'
+            });
             document.getElementById('progressText').textContent = `${data.training_status || '未开始'}，最远观看：${formatSeconds(maxWatched)}${duration ? ' / ' + formatSeconds(duration) : ''}`;
         }
 

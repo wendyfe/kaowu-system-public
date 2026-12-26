@@ -7,58 +7,8 @@ const cetManager = (() => {
     const profile = {name:'姓名', student_no:'学号', college:'学院', school_name:'学校名称'};
     const scores = {listening_score:'听力', reading_score:'阅读', writing_score:'写作和翻译', total_score:'总分'};
     let batches = [], editState, review, revision = 0, requestId = 0, saving = false;
-    function node(tag, text, css) {
-        const element = document.createElement(tag);
-        if (text != null) element.textContent = text;
-        if (css) element.className = css;
-        return element;
-    }
-    function message(text='', style='danger') {
-        const result = $('cetNotice');
-        result.hidden = !text;
-        result.className = 'alert alert-' + style;
-        result.textContent = text;
-        if (text) result.scrollIntoView({block:'nearest'});
-    }
-    function run(fn) {
-        return async event => {
-            event?.preventDefault();
-            message();
-            const button = event?.currentTarget;
-            if (button?.tagName === 'BUTTON') button.disabled = true;
-            try { await fn(button); }
-            catch (err) { message(err.message); }
-            finally { if (button?.tagName === 'BUTTON') button.disabled = false; }
-        };
-    }
-    function button(text, fn, style='primary') {
-        const b = node('button',text,'btn btn-sm btn-outline-'+style);
-        b.type = 'button';
-        b.onclick = run(fn);
-        return b;
-    }
-    function table(headers, rows) {
-        if (!rows.length) return node('p','暂无符合条件的记录','text-muted py-3');
-        const wrap = node('div',null,'table-responsive');
-        const t = node('table',null,'table table-hover align-middle small');
-        const head = t.createTHead().insertRow();
-        for (const h of headers) head.append(node('th',h,'text-nowrap'));
-        const body = t.createTBody();
-        for (const cells of rows) {
-            const tr = body.insertRow();
-            for (const value of cells) {
-                const cell = tr.insertCell();
-                if (Array.isArray(value)) {
-                    const bar = node('div',null,'d-flex gap-1 text-nowrap');
-                    bar.append(...value);
-                    cell.append(bar);
-                } else if (value instanceof Node) cell.append(value);
-                else cell.textContent = value ?? '—';
-            }
-        }
-        wrap.append(t);
-        return wrap;
-    }
+    const {node, table} = KaowuUI;
+    const {notice:message, run, button, pageControls} = KaowuUI.toolActions('cetNotice');
     async function api(path, data, file=false) {
         const options = {cache:'no-store',headers:{}};
         if (data) {
@@ -97,11 +47,7 @@ const cetManager = (() => {
         batches = result.score_batches;
         const count = level => batches.reduce((n,b)=>n+(!level || level===b.exam_level ? b.record_count : 0),0);
         const totals = [['考试批次',batches.length],['成绩总人次',count()],['四级人次',count('cet4')],['六级人次',count('cet6')]];
-        $('cetTotals').replaceChildren(...totals.map(([label,n])=>{
-            const item=node('div',null,'col');
-            item.append(node('div',label,'small text-secondary'), node('strong',n.toLocaleString(),'fs-4'));
-            return item;
-        }));
+        KaowuUI.totals($('cetTotals'), totals);
         const titles=['全部年份','全部学期','全部级别','全部类型'];
         batchFilters.forEach((select,i)=>{
             const k=select.name;
@@ -118,8 +64,8 @@ const cetManager = (() => {
                 button('查看',()=>{resetFilters(b.id);return details();}),
                 button('编辑',()=>edit(b)),
                 button('导出成绩',btn=>downloadCetBatch(b.id,btn),'success'),
-                button('删除',()=>{
-                    const confirm=window.prompt(`将删除 ${b.batch_name} 的全部 ${b.record_count} 条成绩，可能影响累计通过率。请完整输入批次名称。`);
+                button('删除', async () => {
+                    const confirm = await showConfirm('删除批次',`将删除 ${b.batch_name} 的全部 ${b.record_count} 条成绩，可能影响累计通过率。请完整输入批次名称。`,true,{inputLabel:'批次名称',accept:'下一步'});
                     if (confirm!==null) return change({batch_id:b.id, action:'删除批次', confirm},b.batch_name);
                 },'danger')
             ]])));
@@ -155,10 +101,7 @@ const cetManager = (() => {
                     [button('更正信息',()=>edit(batch,r))]];
         });
         $('cetRows').append(table(['姓名','学号','学院','准考证号','身份证号','听力','阅读','写作翻译','总分','状态','操作'],rows));
-        const prev=button('上一页',()=>details(data.page-1)), next=button('下一页',()=>details(data.page+1));
-        prev.disabled=data.page<=1;
-        next.disabled=data.page*30>=data.total;
-        $('cetPager').append(`第 ${data.page} 页`,prev,next);
+        $('cetPager').append(pageControls(data, details));
     }
     function edit(batch,row) {
         editState={batch,row};

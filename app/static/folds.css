@@ -12,7 +12,7 @@
 .fold-bulk:enabled:hover { background:white }
 .fold-bulk:enabled:active { transform:scale(.94) }
 [data-fold] {
-    --accent:#5534d9; --tint:#e7e2ff;
+    --accent:#5534d9; --fold-tint:#e7e2ff;
     --ease:cubic-bezier(.22,.82,.26,1);
     position:relative; margin-bottom:16px; border:var(--edge); border-radius:44px;
     background:linear-gradient(112deg,#ffffffcf,#ffffff89); box-shadow:var(--lift);
@@ -21,8 +21,8 @@
 [data-fold]:hover { box-shadow:var(--lift),0 6px 18px #4b308514 }
 [data-fold]:has(.fold-trigger:focus-visible) { outline:3px solid var(--violet); outline-offset:3px }
 [data-fold].is-open { border-radius:28px }
-[data-fold]:nth-of-type(2) { --accent:#007975; --tint:#cef8f4 }
-[data-fold]:nth-of-type(3) { --accent:#a42973; --tint:#ffe0f2 }
+[data-fold]:nth-of-type(2) { --accent:#007975; --fold-tint:#cef8f4 }
+[data-fold]:nth-of-type(3) { --accent:#a42973; --fold-tint:#ffe0f2 }
 .fold-heading { margin:0; font:inherit; border-radius:inherit }
 .fold-trigger {
     width:100%; padding:15px 21px; gap:13px; color:var(--ink); text-align:left; background:none;
@@ -36,7 +36,7 @@
 .is-open > .fold-heading .fold-trigger::after { background-position:0 50% }
 .fold-icon,.fold-arrow { justify-content:center; flex:none }
 .fold-icon {
-    color:var(--accent); background:linear-gradient(145deg,white,var(--tint) 74%);
+    color:var(--accent); background:linear-gradient(145deg,white,var(--fold-tint) 74%);
     width:40px; height:40px; border-radius:14px; border:1px solid #fffffff0;
     box-shadow:inset 0 -2px 5px #5832b10b,0 3px 8px #49349513; transition:transform .36s var(--spring);
 }
@@ -50,7 +50,7 @@
     background:#ffffff91; color:#514280; transition:transform .46s var(--spring),background-color .2s;
 }
 .fold-arrow::before { content:""; width:9px; height:9px; border-right:2px solid; border-bottom:2px solid; transform:translateY(-2px) rotate(45deg) }
-.is-open .fold-arrow { transform:rotate(180deg); background:var(--tint); color:var(--accent) }
+.is-open .fold-arrow { transform:rotate(180deg); background:var(--fold-tint); color:var(--accent) }
 .fold-trigger:hover .fold-icon { transform:translateY(-2px) scale(1.06) }
 .fold-trigger:hover .fold-arrow { background:white; color:var(--accent) }
 .fold-trigger:active .fold-icon { transform:scale(.92) }
