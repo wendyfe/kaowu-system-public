@@ -724,6 +724,14 @@ dialog::backdrop { background:#24154d52 }
 #tools-panel .nav-pills .nav-link.active { background:#fffffff2; border-color:white; color:#4b2cbb; box-shadow:0 3px 10px #22165617,inset 0 1px white }
 #tools-panel .nav-pills .nav-link:not(.active):hover { background:#fff9; color:#4b2cbb }
 #adminTabs .nav-link:active,#tools-panel .nav-pills .nav-link:active { scale:.97 }
+#cetSingleExamForm { display:grid; grid-template-columns:minmax(0,1fr); gap:8px 16px }
+.single-exam-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+@media(min-width:768px) {
+    #cetSingleExamForm { grid-template-columns:minmax(0,1fr) auto }
+    #singleExamBatch { grid-area:2/1; min-width:0 }
+    #singleExamHelp { grid-column:1/-1; grid-row:3 }
+    .single-exam-actions { grid-area:2/2; grid-template-columns:auto auto }
+}
 #tools-panel .tool-precheck-box,#passRateMajorList { background:#ffffff87; border-radius:16px!important; border:var(--edge)!important }
 .form-control[type=file] { padding:5px 10px 5px 6px; font-size:14px; color:#574e73; cursor:pointer; line-height:1.6 }
 .form-control[type=file]::file-selector-button {

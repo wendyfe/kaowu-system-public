@@ -627,7 +627,7 @@ def check_tool_lists(page, origin):
         if path == 'status':
             data = dict(configured=True, unlocked=True)
         elif path == 'cet-data/overview':
-            data = dict(score_batches=[dict(id=1,batch_name='测试批次',record_count=31,exam_level='cet4')])
+            data = dict(score_batches=[dict(id=1,batch_name='2025年下半年六级',batch_variant_label='正常',record_count=31,exam_level='cet4')])
         elif path == 'graduates/overview':
             data = dict(labels={'name':'姓名'},batches=[dict(grade='测试届别',total=31,bachelor=31,junior=0)])
         elif path in ('graduates/students','cet-scores/details'):
@@ -689,5 +689,20 @@ def check_tool_lists(page, origin):
             assert '2 / 2 页 · 共 31 人' in nav.inner_text()
             assert tab.evaluate("document.documentElement.scrollWidth <= innerWidth")
             tab.locator('.tool-back:visible').click()
+        tab.click('[data-tool-target=toolCetSingleExamPage]')
+        tab.select_option('#singleExamBatch', '1')
+        for width in (1330, 768, 390, 320):
+            tab.set_viewport_size(dict(width=width,height=844))
+            assert tab.locator('#cetSingleExamForm').evaluate("""form => {
+                const [select, note, run, save] = Array.from(form.querySelectorAll('select,.form-text,button'),
+                    el => el.getBoundingClientRect());
+                const {left,right} = form.getBoundingClientRect();
+                const near = (a,b) => Math.abs(a-b) < 1;
+                return near(left,select.left) && near(right,save.right) && near(run.top,save.top)
+                    && run.right < save.left && note.top > select.bottom && right <= innerWidth
+                    && (innerWidth >= 768
+                        ? near(select.top,run.top) && near(select.bottom,save.bottom) && select.right < run.left
+                        : near(left,run.left) && run.top > note.bottom && near(select.right,right));
+            }"""), width
     finally:
         tab.close()

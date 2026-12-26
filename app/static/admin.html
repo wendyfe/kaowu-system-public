@@ -269,7 +269,7 @@
         }
     </style>
     <link rel="stylesheet" href="/static/recruit.css">
-    <link rel="stylesheet" href="/static/aurora.css?v=20">
+    <link rel="stylesheet" href="/static/aurora.css?v=21">
     <link rel="preload" as="script" href="/static/folds.js?v=18">
     <link rel="stylesheet" href="/static/folds.css?v=17">
     <script defer src="/static/aurora.js?v=17"></script>
@@ -1043,20 +1043,14 @@
                     <div data-stack>
                         <section data-fold="cetSingleExamFormOptions" data-title="考试与统计条件" data-icon="folder">
                         <form id="cetSingleExamForm">
-                            <div class="row g-3 align-items-end">
-                                <div class="col-md-8">
-                                    <label class="form-label">考试批次</label>
-                                    <select class="form-select" id="singleExamBatch" name="batch_id" required>
-                                        <option value="">请选择考试批次</option>
-                                    </select>
-                                    <div class="form-text">年级取学号前四位；通过率按该批次总分不为空的有效成绩人数计算。</div>
-                                </div>
-                                <div class="col-md-4">
-                                    <div class="d-flex gap-2">
-                                        <button type="submit" class="btn btn-custom" data-default-label="生成分析">生成分析</button>
-                                        <button type="button" class="btn btn-outline-primary" id="singleExamExportBtn">导出 Excel</button>
-                                    </div>
-                                </div>
+                            <label class="form-label mb-0" for="singleExamBatch">考试批次</label>
+                            <select class="form-select" id="singleExamBatch" name="batch_id" aria-describedby="singleExamHelp" required>
+                                <option value="">请选择考试批次</option>
+                            </select>
+                            <div id="singleExamHelp" class="form-text mt-0">年级取学号前四位。通过率按本批次总分不为空的人数计算。</div>
+                            <div class="single-exam-actions">
+                                <button type="submit" class="btn btn-custom" data-default-label="生成分析">生成分析</button>
+                                <button type="button" class="btn btn-outline-primary" id="singleExamExportBtn">导出 Excel</button>
                             </div>
                         </form>
                         </section>
