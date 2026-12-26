@@ -4,7 +4,7 @@ const graduateManager = (() => {
     const editor = el('gradEditor');
     const groupKeys = ['education_level', 'college', 'major'];
     let labels = {}, batches = [], editing, files = [], checked, revision = 0, listRequest = 0;
-    const {node, table} = KaowuUI;
+    const {node, table, rowActions} = KaowuUI;
     const {notice, run, button, pageControls} = KaowuUI.toolActions('gradMessage');
     async function api(path, body, binary = false) {
         const options = {cache: 'no-store', headers: {}};
@@ -48,15 +48,15 @@ const graduateManager = (() => {
         fields.grade.replaceChildren(...batches.map(b => new Option(b.grade, b.grade)));
         if (batches.some(b => b.grade === grade)) fields.grade.value = grade;
         el('gradList').replaceChildren(table(['届别','人数','本科','专科','最近来源','更新时间','操作'], batches.map(b =>
-            [b.grade,b.total,b.bachelor,b.junior,b.source,b.time,[
+            [b.grade,b.total,b.bachelor,b.junior,b.source,b.time,rowActions(
                 button('查看', () => { fields.grade.value=b.grade; clearFilters(); return students(); }),
-                button('导出', () => exportRows({grade:b.grade}), 'success'),
+                button('导出', () => exportRows({grade:b.grade})), [
                 button('更新', () => startImport(b.grade), 'secondary'),
                 button('删除', async () => {
                     const confirm = await showConfirm('删除届别',`将移除 ${b.grade} 的 ${b.total} 人，届别将从累计通过率选项中移除。请输入完整届别名称确认。`,true,{inputLabel:'届别名称',accept:'下一步'});
                     if (confirm !== null) return change({grade:b.grade, action:'删除届别', confirm});
                 }, 'danger')
-            ]])));
+            ], b.grade)])));
     }
     function filters() {
         return Object.fromEntries(new FormData(el('gradFilters')));
@@ -80,10 +80,10 @@ const graduateManager = (() => {
             const options = data.groups[k].filter(([v]) => v).map(([v,n]) => new Option(`${v}（${n}）`,v,false,v===selected));
             select.replaceChildren(new Option('全部'+labels[k],''),...options);
         }
-        el('gradRows').replaceChildren(table([...Object.values(labels),'操作'],data.rows.map(r => [...values(r),[
-            button('编辑', () => edit(r.id)),
+        el('gradRows').replaceChildren(table([...Object.values(labels),'操作'],data.rows.map(r => [...values(r),rowActions(
+            button('编辑', () => edit(r.id)), null, [
             button('删除', () => change({grade,action:'删除学生',id:r.id,version:r.version}, r.name+' '+r.student_no),'danger')
-        ]])));
+        ], r.name)])));
         el('gradPaging').append(pageControls(data, students));
     }
     async function edit(id) {
@@ -106,7 +106,7 @@ const graduateManager = (() => {
     async function change(args, name='') {
         const preview = await api('change',args);
         const message = counts(preview.counts)+'。更改证件号等同移除旧记录并新增。名单变更会影响累计统计，成绩记录不变。';
-        if (!await showConfirm(args.grade+' · '+args.action+' '+name, message)) return;
+        if (!await showConfirm(args.grade+' · '+args.action+' '+name, message, args.action.startsWith('删除'))) return;
         await api('change',{...args,confirm_version:preview.confirm_version});
         invalidate();
         await overview();

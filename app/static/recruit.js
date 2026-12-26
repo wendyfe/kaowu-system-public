@@ -182,7 +182,7 @@ const kw = (() => {
                 row.insertCell().append(KaowuUI.trainingBadge(r));
                 row.insertCell().textContent = r.masked || '待补填';
                 row.insertCell().textContent = r.note || '';
-                row.insertCell().append(btn('编辑',()=>person(exam,'edit',r,plan,refresh),'light'),btn('换人',()=>person(exam,'replace',r,plan,refresh)));
+                row.insertCell().append(KaowuUI.rowActions(btn('编辑',()=>person(exam,'edit',r,plan,refresh)),btn('换人',()=>person(exam,'replace',r,plan,refresh))));
             }
             main.replaceChildren(table);
             pages.replaceChildren(KaowuUI.pager(page,size,visible.length,value=>{
@@ -246,7 +246,7 @@ const kw = (() => {
 })();
 
 function filterExams(list) {
-    examMenu.close();
+    KaowuUI.closeActions();
     const status=kw.by('examStatus').value, q=kw.by('examSearch').value.trim().toLowerCase();
     kw.by('examReset').hidden = !status && !q;
     const rows=list.filter(x=>x.exam_name.toLowerCase().includes(q) && (status ? status==='全部'||x.status===status : !x.archived));
@@ -272,121 +272,12 @@ kw.by('examReset').onclick=()=>{
 };
 kw.by('examRefresh').onclick=loadRecruitList;
 
-// A single action menu lives outside the scrollable results table. It is
-// removed on dismissal so a refresh cannot act on a stale recruitment row.
-const examMenu = (() => {
-    const paths = {
-        '扩招 / 延期': 'M12 7v10M7 12h10 M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',
-        '编辑': 'M14 6l4 4M4 20l5-1L21 7l-4-4L5 15z',
-        '复制招募': 'M8 8h12v13H8zM4 16V3h11',
-        '操作记录': 'M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l3 2',
-        '关闭': 'M9 9v6m6-6v6M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',
-        '开启': 'M10 8l6 4-6 4zM21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',
-        '归档': 'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
-        '取消归档': 'M4 13v7h16v-7M12 15V3M7 8l5-5 5 5',
-        '删除空项目': 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7'
-    };
-    const popup = kw.el('div', '', 'exam-menu');
-    popup.id = 'exam-actions';
-    popup.setAttribute('role','menu');
-    if (popup.showPopover) popup.popover = 'manual';
-    let anchor;
-    function close(restore = false) {
-        if (!anchor) return;
-        const previous = anchor;
-        anchor = null;
-        previous.setAttribute('aria-expanded','false');
-        previous.removeAttribute('aria-controls');
-        popup.remove();
-        popup.replaceChildren();
-        if (restore) previous.focus({preventScroll:true});
-    }
-    function position() {
-        if (!anchor) return;
-        if (!anchor.isConnected) return close();
-        const rect = anchor.getBoundingClientRect();
-        if (rect.bottom <= 0 || rect.top >= innerHeight || rect.width === 0) return close();
-        const below = innerHeight - rect.bottom - 16;
-        const above = rect.top - 16;
-        const flip = below < popup.scrollHeight+2 && above > below;
-        popup.style.maxHeight = Math.max(60, flip ? above : below)+'px';
-        popup.style.left = Math.max(8, Math.min(rect.right-popup.offsetWidth,
-            document.documentElement.clientWidth-popup.offsetWidth-8))+'px';
-        popup.style.top = (flip ? rect.top-8-popup.offsetHeight : rect.bottom+8)+'px';
-        popup.classList.toggle('above',flip);
-    }
-    function open(trigger, exam, run, last = false) {
-        if (anchor === trigger) return close(true);
-        close();
-        anchor = trigger;
-        trigger.setAttribute('aria-expanded','true');
-        trigger.setAttribute('aria-controls',popup.id);
-        popup.setAttribute('aria-label',exam.exam_name+'的操作');
-        const common = ['复制招募','操作记录'];
-        const state = exam.archived ? ['取消归档'] : [exam.active?'关闭':'开启','归档'];
-        if (!exam.archived) common.unshift('扩招 / 延期','编辑');
-        if (!exam.registered) state.push('删除空项目');
-        for (const action of [...common,...state]) {
-            if (action === state[0]) popup.append(kw.el('hr'));
-            const item = kw.el('button', action);
-            item.type = 'button';
-            item.tabIndex = -1;
-            item.setAttribute('role','menuitem');
-            if (action === '删除空项目' || action === '关闭') item.className = 'caution';
-            const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');
-            const path = document.createElementNS(icon.namespaceURI,'path');
-            path.setAttribute('d',paths[action]);
-            icon.setAttribute('viewBox','0 0 24 24');
-            icon.setAttribute('aria-hidden','true');
-            icon.append(path);
-            item.prepend(icon);
-            item.onclick = () => { close(true); run(action); };
-            popup.append(item);
-        }
-        document.body.append(popup);
-        popup.showPopover?.();
-        position();
-        const items = popup.querySelectorAll('button');
-        items[last ? items.length-1 : 0].focus({preventScroll:true});
-        popup.scrollTop = last ? popup.scrollHeight : 0;
-    }
-    popup.onkeydown = event => {
-        const items = [...popup.querySelectorAll('button')];
-        const index = items.indexOf(document.activeElement);
-        if (event.key === 'Tab') return close(true);
-        if (event.key === 'Escape') { event.preventDefault(); return close(true); }
-        const next = {ArrowDown:index+1,ArrowUp:index-1,Home:0,End:items.length-1}[event.key];
-        if (next === undefined) return;
-        event.preventDefault();
-        items[(next+items.length)%items.length].focus();
-    };
-    document.addEventListener('pointerdown', e => {
-        if (anchor && !popup.contains(e.target) && !anchor.contains(e.target)) close();
-    },true);
-    document.addEventListener('scroll', e => {
-        if (anchor && !popup.contains(e.target)) position();
-    },true);
-    window.addEventListener('resize',position);
-    return {open, close};
-})();
-
 function recruitActions(td,x) {
     const {by,btn,el,form,api,path}=kw;
     async function manage(data) {
         await api(path(x.id)+'/manage',data);
         await loadRecruitList();
     }
-    const menu=el('button','更多','btn btn-sm btn-light exam-more');
-    menu.type='button';
-    menu.setAttribute('aria-haspopup','menu');
-    menu.setAttribute('aria-expanded','false');
-    menu.onclick=()=>examMenu.open(menu,x,run);
-    menu.onkeydown=e=>{
-        if (e.key==='ArrowDown' || e.key==='ArrowUp') {
-            e.preventDefault();
-            examMenu.open(menu,x,run,e.key==='ArrowUp');
-        }
-    };
     async function run(action) {
         try {
             if (action==='操作记录') {
@@ -424,7 +315,11 @@ function recruitActions(td,x) {
             }
         } catch(err) { showToast(err.message,'danger'); }
     }
-    td.append(btn('名单',()=>kw.roster(x),'primary'),btn('分组',()=>openPlanner(x)),menu);
+    const actions = x.archived ? ['复制招募','操作记录','取消归档'] :
+        ['扩招 / 延期','编辑','复制招募','操作记录',x.active?'关闭':'开启','归档'];
+    if (!x.registered) actions.push('删除空项目');
+    td.append(KaowuUI.rowActions(btn('名单',()=>kw.roster(x)),btn('分组',()=>openPlanner(x)),
+        actions.map(action=>btn(action,()=>run(action),action==='删除空项目'?'outline-danger':'outline-primary')),x.exam_name));
 }
 
 // Filters and row actions must exist before a cached response can render.

@@ -164,10 +164,10 @@ video { border-radius:18px!important; background:#14132c; box-shadow:0 12px 28px
     .exam-toolbar .btn { padding-inline:10px; font-size:13px }
     .exam-toolbar #publishToggle { flex:1 1 100% }
 }
-#recruitTable td:last-child > * { display:inline-block; vertical-align:middle; margin:2px }
+
 
 #recruitTable th { white-space:nowrap }
-#recruitTable td { padding-block:15px }
+#recruitTable td, :is(#gradList,#cetScoreBatchList) tbody td { padding-block:15px }
 .table { --bs-table-bg:transparent; --bs-table-color:var(--ink); --bs-table-hover-bg:#ffffff75; --bs-table-hover-color:var(--ink);
     --bs-table-border-color:var(--hair); font-size:14px; margin-bottom:0 }
 .table th,#workspace th { color:#534b76; font-weight:600; background:#efedff96; font-size:13px; padding-block:12px }
@@ -409,8 +409,8 @@ dialog::backdrop { background:#24154d52 }
     #recruitTable td[data-label]::before { content:attr(data-label); color:var(--muted); margin-right:6px }
     #recruitTable td:nth-child(6) { text-align:right }
     #recruitTable td:last-child { min-width:0; white-space:normal; border-top:1px solid var(--hair); padding-top:10px }
-    #recruitTable td:last-child > * { margin:1px }
-    #recruitTable td:last-child .btn { min-height:34px }
+
+
     #recruitTable .badge { padding-inline:10px!important }
 
 }
@@ -532,50 +532,51 @@ dialog::backdrop { background:#24154d52 }
     --menu-shadow:inset 0 1px 2px white,0 18px 46px #2719632b,0 3px 9px #3c2c7521;
     --menu-highlight:linear-gradient(105deg,#e5dfff,#f0edff);
 }
-#recruitTable .exam-more {
+.row-actions { display:flex; align-items:center; gap:5px; white-space:nowrap }
+.row-actions .row-more {
     min-width:76px; border-radius:18px; color:#453778; background:#ffffff9e;
     border:1px solid #6556a43b; font-weight:600;
 }
-#recruitTable .exam-more[aria-expanded=true],#recruitTable .exam-more:hover {
+.row-actions .row-more[aria-expanded=true],.row-actions .row-more:hover {
     color:#4829bd; background:#f7f4ff; border-color:#9176f9;
     box-shadow:0 0 0 3px #8869f526,inset 0 1px white;
 }
-.exam-more::before {
+.row-more::before {
     content:""; display:block; float:right; width:7px; height:7px; margin:5px 1px 0 10px;
     border:solid currentColor; border-width:0 1.7px 1.7px 0; transform:rotate(45deg);
     transition:transform .25s var(--spring);
 }
-.exam-more[aria-expanded=true]::before { transform:translateY(3px) rotate(225deg) }
-.exam-menu,.flatpickr-calendar.open,.dropdown-menu {
+.row-more[aria-expanded=true]::before { transform:translateY(3px) rotate(225deg) }
+.row-menu,.flatpickr-calendar.open,.dropdown-menu {
     border:var(--edge); background:var(--menu-paper); box-shadow:var(--menu-shadow);
     backdrop-filter:blur(24px) saturate(155%); color:var(--ink); border-radius:20px;
 }
-.exam-menu {
+.row-menu {
     position:fixed; z-index:1040; inset:auto; margin:0; padding:7px; width:min(196px,94vw);
     overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; transform-origin:top right;
     animation:aur-menu .23s var(--spring);
 }
-.exam-menu.above { transform-origin:bottom right }
+.row-menu.above { transform-origin:bottom right }
 @keyframes aur-menu { from { opacity:0; transform:scale(.93) } }
-.exam-menu button,.dropdown-item {
+.row-menu button,.dropdown-item {
     display:flex; align-items:center; gap:12px; border:none; border-radius:13px; color:var(--ink);
     font-size:14px; font-weight:530; width:100%; padding:10px 13px; background:transparent;
     text-align:left; transition:color .15s,background-color .15s;
 }
-.exam-menu button:hover,.exam-menu button:focus-visible,.dropdown-item:hover,.dropdown-item:focus-visible {
+.row-menu button:hover,.row-menu button:focus-visible,.dropdown-item:hover,.dropdown-item:focus-visible {
     background:var(--menu-highlight); color:#4621c2; outline:none;
 }
-.exam-menu:has(button:hover) button:focus-visible:not(:hover) { background:transparent }
-.exam-menu button:active { background:#d9d1ff }
-.exam-menu svg {
+.row-menu:has(button:hover) button:focus-visible:not(:hover) { background:transparent }
+.row-menu button:active { background:#d9d1ff }
+.row-menu svg {
     width:18px; height:18px; stroke:#6a51c1; stroke-linecap:round; stroke-linejoin:round;
     stroke-width:1.75; fill:none; transition:transform .22s var(--spring);
 }
-.exam-menu button:hover svg { transform:scale(1.12) }
-.exam-menu .caution { color:#ae304f }
-.exam-menu .caution svg { stroke:currentColor }
-.exam-menu .caution:is(:hover,:focus-visible) { background:#ffe5ed; color:#a31e42 }
-.exam-menu hr { border:0; background:var(--hair); opacity:1; height:1px; margin:5px 9px }
+.row-menu button:hover svg { transform:scale(1.12) }
+.row-menu .caution { color:#ae304f }
+.row-menu .caution svg { stroke:currentColor }
+.row-menu .caution:is(:hover,:focus-visible) { background:#ffe5ed; color:#a31e42 }
+.row-menu hr { border:0; background:var(--hair); opacity:1; height:1px; margin:5px 9px }
 .form-select:not(:disabled) { cursor:pointer; transition:box-shadow .18s,border-color .18s }
 .form-select:not(:disabled):hover { border-color:#9574fa9c; box-shadow:0 3px 9px #46278e0a }
 @supports (appearance:base-select) and selector(::picker(select)) {
@@ -625,8 +626,8 @@ dialog::backdrop { background:#24154d52 }
 .flatpickr-calendar .flatpickr-time input:is(:hover,:focus),.flatpickr-calendar .numInputWrapper:hover { background:#ece6ff; border-radius:12px }
 .flatpickr-calendar .flatpickr-time { border-top-color:var(--hair)!important }
 @media(max-width:991px) {
-    #recruitTable td:last-child .exam-more { margin-left:3px }
-    .exam-menu button { padding-block:12px }
+
+    .row-menu button { padding-block:12px }
 }
 @media (prefers-reduced-motion:no-preference) {
     [data-motion=full] #workspace { background-size:116% 116%,125% 120%,120% 120%,120% 120%; animation:aur-sweep 16s ease-in-out infinite alternate }
@@ -765,7 +766,7 @@ input:is([type=checkbox],[type=radio]):enabled,.form-check-label[for],label:has(
 #workspace input[type=checkbox],#videoAdmin input[type=checkbox] { width:16px; height:16px; vertical-align:middle }
 #workspace .kwbar label:has(input[type=checkbox]) { padding:6px 10px; border-radius:30px; border:var(--edge); background:#ffffffac }
 #workspace .kwbar label:has(input:checked) { background:#ede8ff; color:#492ba1; border-color:#9e85ed8c }
-#workspace td .btn+.btn,.kwgroup > .btn+.btn { margin-left:5px }
+.kwgroup > .btn+.btn { margin-left:5px }
 #workspace .kwgroup > .btn { margin-bottom:5px }
 #workspace .kwroom { font-size:12px; min-height:28px; padding:4px 10px }
 .training-summary-card { cursor:pointer }
@@ -797,7 +798,7 @@ input:is([type=checkbox],[type=radio]):enabled,.form-check-label[for],label:has(
 }
 [data-motion=light] body::after,[data-motion=light] :is(.card,.tool-card,.tool-tile,.kwgroup,.modal-content,#entry,#workspace main)::after { display:none }
 [data-motion=light] :is(.fold-body,.fold-content,.fold-arrow,[data-fold]),[data-motion=light] :is(#adminTabs,#tools-panel .nav-pills).sliding::before { transition-duration:.14s }
-[data-motion=light] :is(.modal-content,.offcanvas,#workspace header,#entry,.exam-menu,dialog.rounded) { backdrop-filter:none }
+[data-motion=light] :is(.modal-content,.offcanvas,#workspace header,#entry,.row-menu,dialog.rounded) { backdrop-filter:none }
 @media print { body > footer label { display:none } }
 
 /* All admin tabs share the same header height. */
@@ -847,3 +848,7 @@ input:is([type=checkbox],[type=radio]):enabled,.form-check-label[for],label:has(
     #training-panel .training-filter-actions { display:grid!important; grid-template-columns:minmax(0,1fr) auto }
     #training-panel .training-filter-actions h2 { grid-column:1/-1 }
 }
+
+.room-actions .row-actions { width:100%; gap:4px }
+.room-actions .row-more { min-width:0; flex:1.4 }
+.room-actions .row-more::before { margin-inline:3px 7px }

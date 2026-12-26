@@ -7,7 +7,7 @@ const cetManager = (() => {
     const profile = {name:'姓名', student_no:'学号', college:'学院', school_name:'学校名称'};
     const scores = {listening_score:'听力', reading_score:'阅读', writing_score:'写作和翻译', total_score:'总分'};
     let batches = [], editState, review, revision = 0, requestId = 0, saving = false;
-    const {node, table} = KaowuUI;
+    const {node, table, rowActions} = KaowuUI;
     const {notice:message, run, button, pageControls} = KaowuUI.toolActions('cetNotice');
     async function api(path, data, file=false) {
         const options = {cache:'no-store',headers:{}};
@@ -60,15 +60,15 @@ const cetManager = (() => {
     function renderBatches() {
         const list = batches.filter(b=>batchFilters.every(f=>!f.value || String(b[f.name])===f.value));
         $('cetScoreBatchList').replaceChildren(table(['批次','级别','类型','记录数','通过人数','通过比例','来源文件','更新时间','操作'],
-            list.map(b=>[b.batch_name,b.exam_level_label,b.batch_variant_label,b.record_count,b.pass_count,b.pass_rate+'%',b.source_filenames,b.upload_time,[
+            list.map(b=>[b.batch_name,b.exam_level_label,b.batch_variant_label,b.record_count,b.pass_count,b.pass_rate+'%',b.source_filenames,b.upload_time,rowActions(
                 button('查看',()=>{resetFilters(b.id);return details();}),
+                button('导出',btn=>downloadCetBatch(b.id,btn)), [
                 button('编辑',()=>edit(b)),
-                button('导出成绩',btn=>downloadCetBatch(b.id,btn),'success'),
                 button('删除', async () => {
                     const confirm = await showConfirm('删除批次',`将删除 ${b.batch_name} 的全部 ${b.record_count} 条成绩，可能影响累计通过率。请完整输入批次名称。`,true,{inputLabel:'批次名称',accept:'下一步'});
                     if (confirm!==null) return change({batch_id:b.id, action:'删除批次', confirm},b.batch_name);
                 },'danger')
-            ]])));
+            ], b.batch_name)])));
     }
     function resetFilters(bid) {
         filters.reset();

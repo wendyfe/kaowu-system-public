@@ -62,9 +62,9 @@ def smoke(client):
         publish.click()
         assert page.input_value('#publishBox [name=exam_name]') == '折叠测试'
         publish.click()
-        more = page.locator('.exam-more').first
+        more = page.locator('#recruitTable .row-more').first
         more.click()
-        menu = page.locator('#exam-actions')
+        menu = page.locator('#row-menu')
         assert menu.is_visible()
         assert '更多' not in menu.inner_text()
         assert menu.get_by_role('menuitem', name='操作记录').count() == 1
@@ -217,6 +217,10 @@ def smoke(client):
         assert building.get_attribute('aria-expanded') == 'false'
         building.click()
         assert room.locator('.room-state').inner_text() == '已启用'
+        room.locator('.row-more').click()
+        assert page.locator('#row-menu button').all_text_contents() == ['禁用','删除']
+        page.get_by_role('menuitem',name='删除').click()
+        page.locator('.ui-confirm').get_by_text('取消').click()
         room.locator('.classroom-edit').click()
         page.locator('#classroomModal.show').wait_for()
         assert page.locator('#formClassName').input_value() == room.locator('strong').inner_text()
@@ -632,15 +636,46 @@ def check_tool_lists(page, origin):
         else:
             return route.abort()
         route.fulfill(json=data)
+    def styles(bar):
+        values = bar.evaluate("""el => {
+            const buttons = [...el.children].map(button => {
+                const s = getComputedStyle(button);
+                return [button.offsetHeight, s.padding, s.fontSize, s.fontWeight,
+                        s.borderRadius, s.backgroundImage, s.backgroundColor, s.color, s.borderColor];
+            });
+            return [getComputedStyle(el).gap, ...buttons];
+        }""")
+        assert len(values) == 4 and len({button[0] for button in values[1:]}) == 1
+        return values
+
+    tab.emulate_media(reduced_motion='reduce')
     tab.route('**/api/tools/**', respond)
     try:
         tab.goto(origin+'/admin')
+        reference = {}
+        for width in (1330,390):
+            tab.set_viewport_size(dict(width=width,height=844))
+            bar = tab.locator('#recruitTable .row-actions').first
+            bar.wait_for()
+            reference[width] = styles(bar)
         tab.click('#tools-tab')
         for tool, batch, rows, pager in [('toolCetScoresPage','cetScoreBatchList','cetRows','cetPager'),
                                          ('toolGraduatesPage','gradList','gradRows','gradPaging')]:
             tab.click('[data-tool-target='+tool+']')
             table = tab.locator('#'+batch)
-            table.get_by_role('button', name='删除').click()
+            bar = table.locator('.row-actions').first
+            bar.wait_for()
+            for width in (1330,390):
+                tab.set_viewport_size(dict(width=width,height=844))
+                assert styles(bar) == reference[width], (batch, width, styles(bar), reference[width])
+            assert bar.locator('button').all_text_contents() == ['查看','导出','更多']
+            assert bar.locator('.btn-primary').inner_text() == '查看'
+            assert bar.locator('.btn-outline-primary').inner_text() == '导出'
+            bar.locator('.row-more').click()
+            menu = tab.locator('#row-menu')
+            assert menu.locator('button').all_text_contents() == ['编辑' if batch == 'cetScoreBatchList' else '更新','删除']
+            assert menu.evaluate('el=>el.getBoundingClientRect().right <= innerWidth')
+            menu.locator('.caution').click()
             tab.locator('.ui-confirm input').wait_for()
             tab.keyboard.press('Escape')
             tab.locator('.ui-confirm').wait_for(state='detached')
