@@ -46,7 +46,7 @@
     <div class="content-wrapper">
         <div class="container mt-5 mb-5">
             <div class="tip">
-                输入手机号和学号后，系统会尝试填写上次的报名资料。请核对后提交。
+                输入手机号，自动沿用上次报名资料。本次考务经验请自己选择。
             </div>
 
             <div class="d-flex justify-content-end mb-2"><a href="#myRegForm" class="aur-link">查询报名 ↓</a></div>
@@ -92,17 +92,9 @@
                         <label class="form-check-label" for="experienced">有</label>
                     </div>
                     <div class="form-check form-check-inline">
-                        <input class="form-check-input" type="radio" id="newStudent" name="has_experience" value="false" checked>
+                        <input class="form-check-input" type="radio" id="newStudent" name="has_experience" value="false" required>
                         <label class="form-check-label" for="newStudent">无</label>
                     </div>
-                </div>
-                <div id="profilePreferences" class="mb-3" style="grid-column:1/-1" hidden>
-                    <label class="form-check-label">
-                        <input id="rememberProfile" type="checkbox" class="form-check-input me-1">
-                        报名成功后在本机记住资料 90 天
-                    </label>
-                    <button id="forgetProfile" type="button" class="btn btn-sm btn-light ms-2" hidden>清除本机资料</button>
-                    <div class="form-text">仅限个人设备。下次输入手机号即可回填，不保存 QQ 号和银行卡信息。</div>
                 </div>
                 <button type="submit" class="btn btn-custom w-100">提交报名</button>
             </form>
@@ -127,8 +119,11 @@
 
     </div>
     <dialog id="paymentDialog" class="border-0 rounded shadow p-4" style="width:min(92vw, 460px)">
-        <h4>补填收款信息</h4>
+        <h4>收款信息</h4>
         <p class="text-muted small">用于发放考务工作费。报名名额已保留，可稍后再填。</p>
+        <label id="paymentStudentLabel" class="form-label w-100">学号
+            <input id="paymentStudent" class="form-control" inputmode="numeric" autocomplete="off" placeholder="8 位学号">
+        </label>
         <label class="form-label w-100">报名时填写的 QQ 号
             <input id="paymentQQ" class="form-control" inputmode="numeric" autocomplete="off">
         </label>
@@ -136,6 +131,13 @@
         <p id="paymentSummary" aria-live="polite"></p>
         <button type="button" id="paymentReuse" class="btn btn-primary mb-3" hidden>确认继续使用</button>
         <form id="paymentForm">
+            <div id="paymentVerification" hidden class="mb-3">
+                <p class="form-text">仅修改本场收款信息。验证码将发送到本场原报名 QQ 邮箱，5 分钟内有效。</p>
+                <div class="d-flex gap-2">
+                    <input name="code" aria-label="收款修改验证码" class="form-control" placeholder="6 位验证码" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" disabled>
+                    <button type="button" id="paymentSend" class="btn btn-outline-primary text-nowrap">发送验证码</button>
+                </div>
+            </div>
             <label class="form-label w-100">开户网点
                 <input name="bank_name" class="form-control" maxlength="100" required placeholder="如：中国工商银行北京市某某支行">
             </label>
@@ -143,7 +145,7 @@
             <label class="form-label w-100">银行卡号
                 <input name="bank_account" class="form-control" inputmode="numeric" autocomplete="off" required>
             </label>
-            <button class="btn btn-custom">保存新卡</button>
+            <button type="submit" class="btn btn-custom">保存新卡</button>
             <button type="button" id="paymentClose" class="btn btn-outline-secondary">关闭</button>
         </form>
     </dialog>
@@ -202,7 +204,7 @@
     </footer>
 
     <script src="/static/folds.js?v=12"></script>
-    <script src="/static/profile-fill.js?v=1"></script>
+    <script src="/static/profile-fill.js?v=3"></script>
     <script>document.documentElement.classList.remove('folds-pending')</script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script>
@@ -268,6 +270,10 @@
         });
 
         async function enterTraining(regId, studentId, phone) {
+            if (!studentId) {
+                studentId = prompt('请输入学号进入培训');
+                if (!studentId) return;
+            }
             const formData = new FormData();
             formData.append('registration_id', regId);
             formData.append('student_id', studentId);
@@ -288,10 +294,8 @@
         }
 
         const regForm = document.getElementById('regForm');
-        const examSelect = document.getElementById('examSelect');
         // Manual registration remains available if the optional helper fails to load.
-        const profileFill = window.createProfileFill?.(regForm,examSelect);
-        document.getElementById('profilePreferences').hidden = !profileFill;
+        const profileFill = window.createProfileFill?.(regForm);
 
         async function loadExamList() {
             try {
@@ -308,7 +312,6 @@
                     const opt = document.createElement("option");
                     opt.value = item.id;
                     opt.dataset.examName = item.exam_name;
-                    opt.dataset.reuse = String(item.can_reuse_qq === true);
                     const detail = `剩余 ${item.remaining} / ${item.need_num} 人 · 截止 ${item.end_time}`;
                     if (CSS.supports('appearance: base-select') && CSS.supports('selector(::picker(select))')) {
                         opt.textContent = item.exam_name;
@@ -334,7 +337,6 @@
                 }
 
                 // Only the options changed. Keep typed and auto-filled fields intact.
-                profileFill?.syncQQ();
             } catch (err) {
                 console.error("加载考试列表失败:", err);
                 showToast("加载考试列表失败，请刷新页面", 'danger');
@@ -348,19 +350,32 @@
             const summary = document.getElementById('paymentSummary');
             const lookup = document.getElementById('paymentLookup');
             const reuse = document.getElementById('paymentReuse');
-            const save = form.querySelector('button');
+            const save = form.querySelector('[type=submit]');
+            const send = document.getElementById('paymentSend');
+            const verification = document.getElementById('paymentVerification');
+            function changeMode(enabled) {
+                verification.hidden = !enabled;
+                form.elements.code.disabled = !enabled;
+                form.elements.code.required = enabled;
+                form.elements.code.value = '';
+                save.textContent = enabled ? '验证并修改收款信息' : '保存新卡';
+            }
+            changeMode(false);
             form.reset();
-            qqInput.value = qq;
+            const studentInput = document.getElementById('paymentStudent');
+            studentInput.value = '';
+            document.getElementById('paymentStudentLabel').hidden = Boolean(studentId);
+            qqInput.value = qq || '';
             summary.textContent = '';
             reuse.hidden = true;
             save.disabled = false;
 
             async function requestPayment(action, extra = {}) {
-                lookup.disabled = reuse.disabled = save.disabled = true;
+                send.disabled = lookup.disabled = reuse.disabled = save.disabled = true;
                 try {
                     const res = await fetch(`/api/payment/${regId}`, {
                         method: 'POST', headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({action, student_id: studentId, phone, qq: qqInput.value.trim(), ...extra})
+                        body: JSON.stringify({action, student_id: studentId || studentInput.value.trim(), phone, qq: qqInput.value.trim(), ...extra})
                     });
                     const data = await res.json();
                     if (!res.ok) throw new Error(data.detail || '操作失败');
@@ -369,7 +384,7 @@
                     summary.textContent = err.message;
                     return null;
                 } finally {
-                    lookup.disabled = reuse.disabled = save.disabled = false;
+                    send.disabled = lookup.disabled = reuse.disabled = save.disabled = false;
                 }
             }
 
@@ -379,23 +394,34 @@
                 showToast('收款信息已确认', 'success');
             }
 
+            send.onclick = async () => {
+                const data = await requestPayment('send_change_code');
+                if (data?.sent) {
+                    summary.textContent = '验证码已发送至原 QQ 邮箱。';
+                    form.elements.code.focus();
+                }
+            };
             lookup.onclick = async () => {
+                changeMode(false);
                 reuse.hidden = true;
                 const data = await requestPayment('lookup');
                 if (!data) return;
-                summary.textContent = data.saved ? `${data.bank_name} · ${data.masked}` : '暂无可复用的收款信息，请填写。';
-                reuse.hidden = !data.saved;
+                changeMode(Boolean(data.confirmed));
+                summary.textContent = data.saved ? (data.confirmed ? '本场已确认 · ' : '上次收款卡 · ') + data.masked
+                    : '暂无可复用的收款信息，请填写。';
+                reuse.hidden = !data.saved || data.confirmed;
                 reuse.onclick = async () => {
                     if ((await requestPayment('reuse', {source_id: data.source_id}))?.saved) finish();
                 };
             };
-            qqInput.oninput = () => { reuse.hidden = true; summary.textContent = ''; };
+            studentInput.oninput = qqInput.oninput = () => { changeMode(false); reuse.hidden = true; summary.textContent = ''; };
             form.onsubmit = async event => {
                 event.preventDefault();
                 const fields = Object.fromEntries(new FormData(form));
-                let data = await requestPayment('save', fields);
+                const action = verification.hidden ? 'save' : 'change';
+                let data = await requestPayment(action, fields);
                 if (data?.confirm_branch && confirm('开户行只填写到分行。请核对银行 App 显示的开户网点；确认全称无误后继续。')) {
-                    data = await requestPayment('save', {...fields, confirm_branch: true});
+                    data = await requestPayment(action, {...fields, confirm_branch: true});
                 }
                 if (data?.saved) finish();
             };
@@ -414,8 +440,8 @@
 
             const formData = new FormData(e.target);
             const qq = formData.get('qq');
-            const remember = document.getElementById('rememberProfile').checked;
-            if (!qq && profileFill?.canReuse()) formData.set('reuse_qq','true');
+            const ticket = profileFill?.ticket();
+            if (ticket) formData.set('profile_ticket',ticket);
             else if (!/^\d+$/.test(qq)) {
                 showToast("QQ号必须是纯数字！", 'warning');
                 btn.disabled = false;
@@ -458,7 +484,7 @@
                         document.getElementById('paymentAfterReg').hidden = true;
                     }
 
-                    profileFill?.success(formData,remember);
+                    profileFill?.reset();
                     e.target.reset();
                     loadExamList();
                 } else {
@@ -606,7 +632,7 @@
                                 const payment = document.createElement('button');
                                 payment.type = 'button';
                                 payment.className = 'btn btn-outline-primary btn-sm mt-2';
-                                payment.textContent = item.payment_completed ? '查看已确认的收款信息' : '补填收款信息';
+                                payment.textContent = item.payment_completed ? '查看或修改收款信息' : '补填收款信息';
                                 payment.onclick = () => openPayment(item.reg_id, formData.get('student_id'), formData.get('phone'));
                                 li.appendChild(payment);
                             }

@@ -23,6 +23,7 @@ from email.header import Header
 from email.utils import formataddr
 import random
 import secrets
+import hmac
 import string
 import time
 from threading import Lock
@@ -304,6 +305,13 @@ class TrainingQuestionAttempt(Base):
     create_time = Column(DateTime, default=now_beijing)
 
 # 新增验证码记录表（可选，替代内存存储）
+class PaymentChangeCode(Base):
+    __tablename__ = "payment_change_codes"
+    reg_id = Column(Integer, primary_key=True)
+    digest = Column(String(64), nullable=False)
+    expires = Column(DateTime, nullable=False)
+
+
 class VerifyCode(Base):
     __tablename__ = "verify_code"
     id = Column(Integer, primary_key=True)
@@ -525,6 +533,7 @@ except Exception:
     pass  # 字段已存在
 
 with engine.begin() as conn:
+    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_registration_phone_id ON registration (phone, id)"))
     for table, columns in {
         "recruitment": {"tutorial_id": "INTEGER", "archived": "BOOLEAN NOT NULL DEFAULT 0", "published": "BOOLEAN NOT NULL DEFAULT 0", "new_workflow": "BOOLEAN NOT NULL DEFAULT 0"},
         "recruitment_groups": {"locked": "BOOLEAN NOT NULL DEFAULT 0"},
@@ -840,15 +849,15 @@ def generate_verify_code():
     return ''.join(random.choices(string.digits, k=6))
 
 # 发送邮箱验证码
-def send_verify_email(to_email: str, code: str):
+def send_verify_email(to_email: str, code: str, *, payment=False):
     if not SMTP_USER or not SMTP_PASS:
         raise HTTPException(400, "邮箱配置未完成，无法发送验证码")
-    
-    subject = "考务报名取消验证"
+    purpose = "修改考务工作费收款信息" if payment else "取消考务报名"
+    subject = "考务收款信息修改验证" if payment else "考务报名取消验证"
     content = f"""
-    <p>你正在取消考务报名，验证码为：<strong>{code}</strong></p>
-    <p>验证码有效期5分钟，请及时使用</p>
-    <p>如非本人操作，请忽略此邮件</p>
+    <p>你正在{purpose}，验证码为 <strong>{code}</strong></p>
+    <p>验证码仅供本次操作使用，5 分钟内有效，请勿转发。</p>
+    <p>如非本人操作，请忽略此邮件。</p>
     """
     msg = MIMEText(content, 'html', 'utf-8')
     msg['Subject'] = Header(subject, 'utf-8')  # 主题也建议用Header处理
@@ -857,7 +866,7 @@ def send_verify_email(to_email: str, code: str):
 
     try:
         # 改成 SMTP_SSL + 去掉 starttls
-        server = smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT)
+        server = smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=10)
         server.login(SMTP_USER, SMTP_PASS)
         server.send_message(msg)
         server.quit()
@@ -1772,7 +1781,7 @@ def view_registrations(request: Request, recruit_id: int, db: Session = Depends(
 
 def registration_history(db: Session, student_id: str, phone: str):
     # ix_registration_student_phone covers this exact pair. Never select payment columns.
-    return (db.query(Registration.name, Registration.gender, Registration.has_experience, Registration.qq)
+    return (db.query(Registration.name, Registration.gender, Registration.qq)
             .filter_by(student_id=student_id, phone=phone).order_by(Registration.id.desc()).first())
 
 
@@ -1780,22 +1789,76 @@ def limit_registration(action: str, request: Request, student_id: str, phone: st
     # Many students can share the same campus gateway.
     ip = get_client_ip(request)
     rate_limit(f"{action}_ip_{ip}", max_requests=180, window=60)
-    if not (len(student_id) == 8 and student_id.isascii() and student_id.isdigit()
-            and len(phone) == 11 and phone.isascii() and phone.isdigit()):
-        raise HTTPException(400, "请输入 11 位手机号和 8 位学号")
-    for value in (student_id, phone):
-        rate_limit(f"{action}_{ip}_{value}", max_requests=10, window=60)
+    if not (len(phone) == 11 and phone.isascii() and phone.isdigit()):
+        raise HTTPException(400, "请输入 11 位手机号")
+    rate_limit(f"{action}_{ip}_{phone}", max_requests=10, window=60)
+    if student_id:
+        if not (len(student_id) == 8 and student_id.isascii() and student_id.isdigit()):
+            raise HTTPException(400, "请输入 8 位学号")
+        rate_limit(f"{action}_{ip}_{student_id}", max_requests=10, window=60)
+
+
+_profile_key = SECRET_KEY.encode() if SECRET_KEY != "kaowu_2026_secret" else secrets.token_bytes(32)
+profile_signer = URLSafeTimedSerializer(_profile_key, salt="registration-profile-v1")
+device_signer = URLSafeTimedSerializer(_profile_key, salt="registration-device-v1")
+DEVICE_LIFETIME = 90 * 86400
+
+
+def profile_digest(*fields):
+    return hmac.digest(_profile_key, json.dumps(fields, ensure_ascii=False).encode(), 'sha256').hex()
+
+
+def remember_device(response, request, phone, student_id, name, gender, qq):
+    # A cookie can only redisplay the exact fields supplied by this browser.
+    digest = profile_digest("device", phone, student_id, name, gender, qq)
+    response.set_cookie("kaowu_profile", device_signer.dumps(digest), max_age=DEVICE_LIFETIME,
+                        path="/api/reg", httponly=True, samesite="strict",
+                        secure=request.url.hostname not in ("localhost", "127.0.0.1", "testserver"))
+    return response
+
+
+def familiar_device(request, phone, row):
+    try:
+        digest = device_signer.loads(request.cookies.get("kaowu_profile", ""), max_age=DEVICE_LIFETIME)
+    except BadData:
+        return False
+    return secrets.compare_digest(digest, profile_digest("device", phone, row.student_id, row.name, row.gender, row.qq))
+
+
+
+def latest_phone_profile(db: Session, phone: str):
+    rows = db.query(Registration).filter_by(phone=phone)
+    row = rows.with_entities(Registration.id, Registration.student_id, Registration.name,
+                             Registration.gender, Registration.qq).order_by(Registration.id.desc()).first()
+    if not row or not row.qq or not row.name or len(row.student_id) != 8:
+        return None
+    if rows.filter(Registration.student_id != row.student_id).with_entities(Registration.id).first():
+        return None
+    return row
 
 
 @app.post("/api/reg/profile")
-def registration_profile(request: Request, phone: str = Form(...), student_id: str = Form(...),
+def registration_profile(request: Request, phone: str = Form(...), student_id: str = Form(""),
                          db: Session = Depends(get_db)):
     limit_registration("profile", request, student_id, phone)
+    if not student_id:
+        row = latest_phone_profile(db, phone)
+        profile = None
+        if row and familiar_device(request, phone, row):
+            profile = {"name": row.name, "student_id": row.student_id, "gender": row.gender, "qq": row.qq}
+        elif row:
+            profile = {"name": row.name[:1] + "＊" if len(row.name)>1 else "＊",
+                       "student_id": "******" + row.student_id[-2:],
+                       "gender": row.gender, "qq": "****" + (row.qq[-2:] if len(row.qq)>4 else ""),
+                       "ticket": profile_signer.dumps(profile_digest("reuse", *row))}
+        return JSONResponse({"profile": profile}, headers={"Cache-Control": "no-store"})
+
+    # Older open tabs still submit the original two-field request.
     previous = registration_history(db, student_id, phone)
     profile = None
     if previous:
         profile = {"name": previous.name, "gender": previous.gender,
-                   "has_experience": previous.has_experience, "can_reuse_qq": bool(previous.qq)}
+                   "can_reuse_qq": bool(previous.qq)}
     return JSONResponse({"profile": profile}, headers={"Cache-Control": "no-store"})
 
 
@@ -1804,21 +1867,29 @@ def registration_profile(request: Request, phone: str = Form(...), student_id: s
 async def student_register(
     request: Request,
     recruitment_id: int = Form(...),
-    student_id: str = Form(...),
-    name: str = Form(...),
+    student_id: str = Form(""),
+    name: str = Form(""),
     phone: str = Form(...),
     qq: str = Form(""),
     reuse_qq: bool = Form(False),
     has_experience: bool = Form(...),   # 新增：前端会传 "true"/"false" 或 "1"/"0"，FastAPI 会转 bool
-    gender: str = Form(...),
+    gender: str = Form(""),
+    profile_ticket: str = Form(""),
     db: Session = Depends(get_db)
 ):
     limit_registration("reg", request, student_id, phone)
-    if not (reuse_qq and not qq) and not (qq.isascii() and qq.isdigit()):
-        raise HTTPException(400, "QQ号必须是纯数字")
-    # 校验性别
-    if gender not in ("男", "女"):
-        raise HTTPException(400, "性别必须是男或女")
+    if profile_ticket:
+        try:
+            source_digest = profile_signer.loads(profile_ticket, max_age=1800)
+        except BadData:
+            raise HTTPException(409, "报名资料已过期，请重新输入手机号")
+    else:
+        if not student_id or not name.strip():
+            raise HTTPException(400, "请填写学号和姓名")
+        if not (reuse_qq and not qq) and not (qq.isascii() and qq.isdigit()):
+            raise HTTPException(400, "QQ号必须是纯数字")
+        if gender not in ("男", "女"):
+            raise HTTPException(400, "性别必须是男或女")
 
     ip = get_client_ip(request)
     
@@ -1841,7 +1912,12 @@ async def student_register(
                 db.commit()
                 raise HTTPException(400, "报名已截止（时间到期，北京时间）")
 
-            if reuse_qq and not qq:
+            if profile_ticket:
+                previous = latest_phone_profile(db, phone)
+                if not previous or profile_digest("reuse", *previous) != source_digest:
+                    raise HTTPException(409, "报名资料已变化，请重新输入手机号")
+                student_id, name, gender, qq = previous.student_id, previous.name, previous.gender, previous.qq
+            elif reuse_qq and not qq:
                 previous = registration_history(db, student_id, phone)
                 # Older exams expose QQ in registration history, so never copy it into those.
                 if not recruit.new_workflow or not previous or not previous.qq:
@@ -1875,7 +1951,7 @@ async def student_register(
     if is_full:
         raise HTTPException(400, "报名人数已满")
 
-    return {
+    result = {
         "code": 0,
         "msg": "报名成功",
         "qq_group": recruit.qq_group,
@@ -1883,6 +1959,12 @@ async def student_register(
         "payment_required": recruit.new_workflow,
         "training_required": bool(recruit.training_required),
     }
+
+    response = JSONResponse(result, headers={"Cache-Control":"no-store"})
+    if not profile_ticket and not reuse_qq:
+        remember_device(response, request, phone, student_id, name, gender, qq)
+    return response
+
 
 def payment_cipher():
     from cryptography.fernet import Fernet
@@ -1893,8 +1975,9 @@ def payment_cipher():
 
 
 @app.post("/api/payment/{reg_id}")
-async def payment_details(reg_id: int, request: Request, body: dict, db: Session = Depends(get_db)):
-    rate_limit(f"payment_{get_client_ip(request)}", max_requests=20, window=60)
+def payment_details(reg_id: int, request: Request, body: dict, db: Session = Depends(get_db)):
+    rate_limit(f"payment_{get_client_ip(request)}", max_requests=240, window=60)
+    rate_limit(f"payment_record_{reg_id}", max_requests=20, window=60)
     if not all(isinstance(body.get(key), str) for key in ("student_id", "phone", "qq")):
         raise HTTPException(400, "请输入报名时填写的学号、手机号和 QQ 号")
     reg = db.query(Registration).filter_by(
@@ -1913,15 +1996,42 @@ async def payment_details(reg_id: int, request: Request, body: dict, db: Session
         if not previous:
             return {"saved": False}
         account = cipher.decrypt(previous.bank_account.encode()).decode()
-        start = (len(account) - 4) // 2
-        return JSONResponse({"saved": True, "bank_name": previous.bank_name,
-                             "masked": account[:start] + "****" + account[start + 4:],
-                             "source_id": previous.id}, headers={"Cache-Control": "no-store"})
-    if reg.bank_account:
-        raise HTTPException(409, "本项目的收款信息已确认，如需修改请联系管理员")
+        return JSONResponse({"saved": True, "confirmed": bool(reg.bank_account),
+                             "masked": "尾号 " + account[-4:], "source_id": previous.id},
+                            headers={"Cache-Control": "no-store"})
+    if action == "send_change_code":
+        if not reg.bank_account or not reg.qq.isascii() or not reg.qq.isdigit():
+            raise HTTPException(400, "没有可修改的收款记录或原 QQ 号无效，请联系管理员")
+        rate_limit(f"pay_send_{reg.id}", max_requests=1, window=60)
+        rate_limit(f"pay_send_ip_{get_client_ip(request)}", max_requests=60, window=60)
+        code = f"{secrets.randbelow(1000000):06d}"
+        digest = profile_digest("change", reg.id, reg.qq, reg.bank_account, code)
+        destination = reg.qq + "@qq.com"
+        db.merge(PaymentChangeCode(reg_id=reg.id, digest=digest, expires=now_beijing()+timedelta(minutes=5)))
+        db.commit()
+        try:
+            send_verify_email(destination, code, payment=True)
+        except Exception:
+            db.query(PaymentChangeCode).filter_by(reg_id=reg_id,digest=digest).delete()
+            db.commit()
+            raise HTTPException(503, "验证码发送失败，请稍后重试或联系管理员")
+        return {"sent": True}
+    changing = action == "change"
+    if changing:
+        if not reg.bank_account:
+            raise HTTPException(409, "没有已确认的收款信息")
+        rate_limit(f"pay_verify_{reg.id}", max_requests=5, window=300)
+        code = str(body.get("code", ""))
+        digest = profile_digest("change", reg.id, reg.qq, reg.bank_account, code)
+        challenge = db.get(PaymentChangeCode, reg.id)
+        if (not challenge or challenge.expires <= now_beijing()
+                or not secrets.compare_digest(challenge.digest, digest)):
+            raise HTTPException(400, "收款验证码错误或已过期")
+    elif reg.bank_account:
+        raise HTTPException(409, "收款信息已确认，请先验证原 QQ 邮箱再修改")
     if action == "reuse" and previous and previous.id == body.get("source_id"):
         values = {"bank_name": previous.bank_name, "bank_account": previous.bank_account}
-    elif action == "save":
+    elif action in ("save", "change"):
         bank = str(body.get("bank_name") or "").strip()
         account = "".join(str(body.get("bank_account") or "").split())
         if not 8 <= len(account) <= 32 or not account.isascii() or not account.isdigit():
@@ -1933,11 +2043,22 @@ async def payment_details(reg_id: int, request: Request, body: dict, db: Session
         values = {"bank_name": bank, "bank_account": cipher.encrypt(account.encode()).decode()}
     else:
         raise HTTPException(409, "收款资料已变动，请重新查询")
+    if changing:
+        consumed = db.query(PaymentChangeCode).filter(
+            PaymentChangeCode.reg_id == reg.id, PaymentChangeCode.digest == digest,
+            PaymentChangeCode.expires > now_beijing()).delete(synchronize_session=False)
+        if consumed != 1:
+            raise HTTPException(409, "验证码已使用或过期")
     updated = db.query(Registration).filter(
-        Registration.id == reg.id, Registration.bank_account.is_(None)
+        Registration.id == reg.id, Registration.qq == reg.qq,
+        Registration.phone == reg.phone, Registration.student_id == reg.student_id,
+        Registration.bank_account == reg.bank_account
     ).update(values, synchronize_session=False)
-    if not updated:
-        raise HTTPException(409, "本项目的收款信息已确认")
+    if updated != 1:
+        raise HTTPException(409, "收款资料已变动，请重新查询")
+    if changing:
+        db.add(AdminEvent(recruit_id=reg.recruitment_id, actor="学生", action="修改收款信息",
+                          detail=json.dumps({"person":reg.id})))
     db.commit()
     return {"saved": True}
 

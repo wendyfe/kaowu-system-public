@@ -191,12 +191,14 @@ with m.SessionLocal() as db:
         db.commit()
     identity = dict(phone='13000000001',student_id='00000001')
     lookup = '/api/reg/profile'
-    assert c.post(lookup,data={'phone':identity['phone']}).status_code == 422
+    assert ok(c.post(lookup,data={'phone':'13000000063'}))['profile'] is None
+    assert ok(c.post(lookup,data={'phone':'13800008888'}))['profile'] is None
+    assert c.post(lookup,data={'phone':'888'}).status_code == 400
     assert c.post(lookup,data={**identity,'phone':'12'}).status_code == 400
     assert ok(c.post(lookup,data={**identity,'student_id':'11111111'})) == {'profile':None}
     response = c.post(lookup,data=identity)
     assert response.headers['cache-control']=='no-store'
-    assert ok(response)['profile'] == dict(name='学员1',gender='男',has_experience=False,can_reuse_qq=True)
+    assert ok(response)['profile'] == dict(name='学员1',gender='男',can_reuse_qq=True)
     fields = dict(**identity,name='新姓名',gender='女',has_experience='true',reuse_qq='true')
     assert c.post('/api/reg',data=dict(**fields,recruitment_id=4)).status_code == 400
     assert c.post('/api/reg',data={**fields,'phone':'13000000888','recruitment_id':3}).status_code == 400
@@ -216,3 +218,47 @@ with m.SessionLocal() as db:
     for _ in range(8):
         assert c.post(lookup,data=who).is_success
     assert c.post(lookup,data=who).status_code == 429
+
+    phone = '13000000005'
+    profile = ok(c.post(lookup,data={'phone':phone}))['profile']
+    assert profile['name']=='学＊' and profile['student_id']=='******05' and profile['qq']=='****00'
+    assert set(profile)=={'name','student_id','qq','gender','ticket'}
+    fields = dict(recruitment_id=3,phone=phone,profile_ticket=profile['ticket'])
+    assert c.post('/api/reg',data=fields).status_code == 422
+    fields['has_experience']='true'
+    assert c.post('/api/reg',data={**fields,'phone':'13000000004'}).status_code == 409
+    assert c.post('/api/reg',data={**fields,'profile_ticket':'invalid'}).status_code == 409
+    result=ok(c.post('/api/reg',data=fields))
+    assert 'student_id' not in result and 'qq' not in result
+    with m.SessionLocal() as db:
+        reg = db.get(m.Registration,result['reg_id'])
+        assert (reg.name,reg.student_id,reg.gender,reg.qq)==('学员5','00000005','男','10000')
+        assert reg.has_experience and not reg.bank_account
+    assert c.post('/api/reg',data=fields).status_code == 409
+
+    student = TestClient(m.app)
+    person = dict(phone='13750000088',student_id='88001234',name='示例',qq='09871234',gender='女')
+    registration = ok(student.post('/api/reg',data=dict(**person,has_experience='true',recruitment_id=3)))
+    phone_only = dict(phone=person['phone'])
+    assert ok(student.post(lookup,data=phone_only))['profile'] == {k:v for k,v in person.items() if k!='phone'}
+    assert ok(c.post(lookup,data=phone_only))['profile']['qq']=='****34'
+    sent = []
+    m.send_verify_email = lambda destination,code,*,payment=False: sent.append((destination,code,payment))
+    def pay(action, **extra):
+        identity = {k:person[k] for k in ('phone','student_id','qq')}
+        return student.post(f"/api/payment/{registration['reg_id']}",json={**identity,'action':action,**extra})
+    card1 = dict(bank_name='第一测试支行',bank_account='1234567890123456')
+    card2 = dict(bank_name='第二测试支行',bank_account='1234567890123488')
+    assert ok(pay('save',**card1))['saved']
+    current = ok(pay('lookup'))
+    assert current == dict(saved=True,confirmed=True,masked='尾号 3456',source_id=registration['reg_id'])
+    assert pay('save',**card2).status_code == 409
+    assert pay('send_change_code',qq='99999').status_code == 404
+    assert not sent
+    assert ok(pay('send_change_code'))['sent']
+    destination,code,payment = sent.pop()
+    assert destination=='09871234@qq.com' and payment
+    assert pay('change',code='invalid',**card2).status_code == 400
+    assert ok(pay('change',code=code,**card2))['saved']
+    assert pay('change',code=code,**card1).status_code == 400
+    assert ok(pay('lookup'))['masked']=='尾号 3488'

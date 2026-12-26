@@ -1,130 +1,83 @@
-// Only an explicitly remembered, successful registration can fill a student ID locally.
-function createProfileFill(form, exam) {
-    const {phone,student_id:id,gender,has_experience:experience,qq} = form.elements;
-    const name = form.elements.namedItem('name');
+// The server resolves the full registration details when the student submits.
+function createProfileFill(form) {
+    const phone = form.elements.phone;
     const hint = document.getElementById('profileHint');
-    const remember = document.getElementById('rememberProfile');
-    const forget = document.getElementById('forgetProfile');
-    const key = 'kaowu.registration.v1';
-    const defaultQQ = qq.placeholder;
-    const touched = new Set();
-    let timer, request, matched, fromDevice = false;
+    const fields = ['student_id','name','qq','gender'].map(key =>
+        form.querySelector('[name="' + key + '"]').closest('.mb-3'));
+    const experience = form.querySelectorAll('[name=has_experience]');
+    let timer, pending, match, filled;
+    try { localStorage.removeItem('kaowu.registration.v1'); } catch {}
 
     function message(text) {
         hint.textContent = text;
         hint.hidden = !text;
     }
-    function read() {
-        try {
-            const item = JSON.parse(localStorage.getItem(key));
-            if (item && item.expires > Date.now() && /^[0-9]{8}$/.test(item.student_id)) return item;
-            if (item) localStorage.removeItem(key);
-        } catch {}
-        return null;
-    }
-    function canReuse() {
-        return matched?.phone === phone.value && matched.student_id === id.value &&
-            matched.can_reuse_qq && exam.selectedOptions[0]?.dataset.reuse === 'true';
-    }
-    function syncQQ() {
-        const reuse = canReuse();
-        qq.required = !reuse;
-        qq.placeholder = reuse ? '沿用上次 QQ 号，输入可更换' : defaultQQ;
-        qq.title = qq.placeholder;
-    }
-    function cancel() {
+    function reset() {
         clearTimeout(timer);
-        request?.abort();
-        request = null;
-    }
-    function clearMatch(changed) {
-        cancel();
-        if (matched) {
-            if (fromDevice && changed !== id) id.value = '';
-            name.value = qq.value = '';
-            gender.value = '男';
-            experience.value = 'false';
-            remember.checked = false;
-            touched.clear();
-        }
-        matched = null;
-        fromDevice = false;
+        pending?.abort();
+        pending = match = null;
         message('');
-        syncQQ();
+        if (filled) {
+            for (const field of ['student_id','name','qq']) {
+                const input = form.elements.namedItem(field);
+                input.disabled = false;
+                input.value = '';
+            }
+            form.querySelectorAll('[name=gender]').forEach(input=>input.disabled=false);
+            form.elements.gender.value = '男';
+            filled = false;
+        }
     }
-    function fill(profile, local) {
-        if (local) id.value = profile.student_id;
-        matched = {phone:phone.value,student_id:id.value,can_reuse_qq:profile.can_reuse_qq};
-        fromDevice = local;
-        if (!touched.has('name') && !name.value) name.value = profile.name;
-        if (!touched.has('gender')) gender.value = profile.gender;
-        if (!touched.has('has_experience')) experience.value = String(profile.has_experience);
-        if (local) remember.checked = true;
-        syncQQ();
-        message((local ? '已从本机' : '已从上次报名记录') + '填入资料，请核对姓名、性别和考务经验。');
+    function showProfile(number, profile) {
+        filled = true;
+        match = {number,ticket:profile.ticket};
+        for (const field of ['student_id','name','qq']) {
+            const input = form.elements.namedItem(field);
+            input.value = profile[field];
+            input.disabled = !!profile.ticket;
+        }
+        form.elements.gender.value = profile.gender;
+        form.querySelectorAll('[name=gender]').forEach(input=>input.disabled=!!profile.ticket);
+        if (!profile.ticket) {
+            message('已填入上次报名资料，可直接修改。');
+            return;
+        }
+        message('沿用上次资料，部分数字已隐藏。');
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.className = 'btn btn-light btn-sm ms-2';
+        edit.textContent = '改为手填';
+        edit.onclick = () => { reset(); form.elements.student_id.focus(); };
+        hint.append(edit);
     }
-    async function lookup(number, student) {
-        const pending = request = new AbortController();
+    async function lookup(number) {
+        const request = pending = new AbortController();
         try {
             const res = await fetch('/api/reg/profile',{
-                method:'POST',body:new URLSearchParams({phone:number,student_id:student}),
-                cache:'no-store',signal:pending.signal
+                method:'POST',body:new URLSearchParams({phone:number}),
+                signal:request.signal,cache:'no-store'
             });
             if (!res.ok) throw Error();
             const {profile} = await res.json();
-            if (pending.signal.aborted || phone.value !== number || id.value !== student) return;
-            if (profile) fill(profile,false);
-            else message('未匹配到历史资料，请手动填写。');
+            if (request.signal.aborted || phone.value !== number) return;
+            if (profile) showProfile(number,profile);
+            else message('未找到可沿用的资料，请手动填写。');
         } catch {
-            if (!pending.signal.aborted) message('暂时无法回填，请手动填写，不影响报名。');
+            if (!request.signal.aborted) message('暂时无法回填，请手动填写。');
         }
     }
-    function identify(event) {
-        if (matched && matched.phone === phone.value && matched.student_id === id.value) return;
-        clearMatch(event.target);
+    phone.addEventListener('input',()=>{
+        reset();
+        experience.forEach(input=>input.checked=false);
         const number = phone.value;
         if (!/^[0-9]{11}$/.test(number)) return;
-        const saved = read();
-        if (event.target === phone && saved?.phone === number && (!id.value || id.value === saved.student_id)) {
-            fill(saved,true);
-            return;
-        }
-        const student = id.value;
-        if (/^[0-9]{8}$/.test(student)) timer = setTimeout(()=>lookup(number,student),300);
-    }
-    phone.addEventListener('input',identify);
-    id.addEventListener('input',identify);
-    exam.addEventListener('change',syncQQ);
-    form.addEventListener('input',event=>touched.add(event.target.name));
-    forget.hidden = !read();
-    forget.onclick = () => {
-        try { localStorage.removeItem(key); }
-        catch { message('无法清除，请在浏览器中清除此网站的数据。'); return; }
-        if (fromDevice) clearMatch();
-        remember.checked = false;
-        forget.hidden = true;
-        message('已清除本机保存的资料。');
-    };
-    function success(data, save) {
-        cancel();
-        matched = null;
-        fromDevice = false;
-        touched.clear();
-        syncQQ();
-        message('');
-        try {
-            if (save) {
-                const record = {
-                    phone:data.get('phone'),student_id:data.get('student_id'),name:data.get('name'),
-                    gender:data.get('gender'),has_experience:data.get('has_experience') === 'true',
-                    can_reuse_qq:true,expires:Date.now()+90*86400000
-                };
-                localStorage.setItem(key,JSON.stringify(record));
-            } else if (read()?.phone === data.get('phone')) localStorage.removeItem(key);
-            forget.hidden = !read();
-        } catch {
-            if (save) message('报名已成功，浏览器未能保存本机资料。');
-        }
-    }
-    return {syncQQ,canReuse,success};
+        if (form.elements.student_id.value || form.elements.namedItem('name').value || form.elements.qq.value) return;
+        message('正在查找上次报名资料…');
+        timer = setTimeout(()=>lookup(number),250);
+    });
+    // Manual edits win even when the lookup response arrives late.
+    for (const group of fields) group.addEventListener('input',()=>{
+        if (!filled) reset();
+    });
+    return {reset,ticket:()=>match?.number === phone.value ? match.ticket : null};
 }
