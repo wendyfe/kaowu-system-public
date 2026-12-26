@@ -212,6 +212,7 @@ def smoke(client):
         check_publish_from_history(page, origin)
         check_large_lists(page, origin)
         check_aurora(page, origin)
+        check_profile_fill(page,origin)
         assert not errors, errors
         browser.close()
         server.should_exit = True
@@ -361,3 +362,43 @@ def check_publish_from_history(page, origin):
     assert page.locator('#publishBox').is_hidden()
     page.unroute('**/api/recruit/add')
     page.unroute('**/api/recruit/admin-list')
+
+def check_profile_fill(page, origin):
+    page.route('**/api/recruit/list',lambda r:r.fulfill(json=[
+        dict(id=90,exam_name='回填测试',remaining=10,need_num=20,can_reuse_qq=True,end_time='不限时')]))
+    page.route('**/api/reg',lambda r:r.fulfill(json=dict(reg_id=90,training_required=False,msg='测试成功')))
+    calls=[]
+    page.on('request',lambda r:calls.append(r.url) if r.url.endswith('/api/reg/profile') else None)
+    page.goto(origin+'/student')
+    page.select_option('#examSelect','90')
+    page.fill('#regPhone','13000000002')
+    page.wait_for_timeout(400)
+    assert not calls and not page.input_value('#regStudentId')
+    page.fill('#regStudentId','00000002')
+    page.wait_for_function("document.querySelector('#regName').value==='李四'")
+    assert len(calls)==1 and not page.input_value('#regQQ')
+    assert not page.locator('#regQQ').evaluate('el=>el.required')
+    page.fill('#regName','手动调整')
+    page.evaluate('loadExamList()')
+    assert page.input_value('#regName')=='手动调整'
+    page.check('#rememberProfile')
+    with page.expect_request('**/api/reg') as submit:
+        page.locator('#regForm [type=submit]').click()
+    assert b'reuse_qq' in submit.value.post_data_buffer
+    page.locator('#forgetProfile').wait_for()
+    saved=page.evaluate("JSON.parse(localStorage.getItem('kaowu.registration.v1'))")
+    assert not {'bank_account','bank_name','qq'}.intersection(saved)
+    page.reload()
+    page.fill('#regPhone','13000000002')
+    assert page.input_value('#regStudentId')=='00000002'
+    assert page.input_value('#regName')=='手动调整'
+    assert len(calls)==1
+    page.fill('#regPhone','13000000003')
+    assert not page.input_value('#regStudentId') and not page.input_value('#regName')
+    page.locator('#forgetProfile').click()
+    page.fill('#regPhone','13000000002')
+    assert not page.input_value('#regStudentId')
+    page.route('**/api/reg/profile',lambda r:r.fulfill(status=429,json={}))
+    page.fill('#regStudentId','00000002')
+    page.get_by_text('暂时无法回填',exact=False).wait_for()
+    assert page.locator('#regQQ').evaluate('el=>el.required')

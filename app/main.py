@@ -1669,6 +1669,7 @@ async def get_recruit_list(db: Session = Depends(get_db)):
             "exam_name": r.exam_name,
             "need_num": r.need_num,
             "remaining": remaining,
+            "can_reuse_qq": bool(r.new_workflow),
             "training_required": bool(r.training_required),
             "end_time": r.end_time.strftime("%Y-%m-%d %H:%M") if r.end_time else "不限时"
         })
@@ -1769,6 +1770,35 @@ def view_registrations(request: Request, recruit_id: int, db: Session = Depends(
 
 
 
+def registration_history(db: Session, student_id: str, phone: str):
+    # ix_registration_student_phone covers this exact pair. Never select payment columns.
+    return (db.query(Registration.name, Registration.gender, Registration.has_experience, Registration.qq)
+            .filter_by(student_id=student_id, phone=phone).order_by(Registration.id.desc()).first())
+
+
+def limit_registration(action: str, request: Request, student_id: str, phone: str):
+    # Many students can share the same campus gateway.
+    ip = get_client_ip(request)
+    rate_limit(f"{action}_ip_{ip}", max_requests=180, window=60)
+    if not (len(student_id) == 8 and student_id.isascii() and student_id.isdigit()
+            and len(phone) == 11 and phone.isascii() and phone.isdigit()):
+        raise HTTPException(400, "请输入 11 位手机号和 8 位学号")
+    for value in (student_id, phone):
+        rate_limit(f"{action}_{ip}_{value}", max_requests=10, window=60)
+
+
+@app.post("/api/reg/profile")
+def registration_profile(request: Request, phone: str = Form(...), student_id: str = Form(...),
+                         db: Session = Depends(get_db)):
+    limit_registration("profile", request, student_id, phone)
+    previous = registration_history(db, student_id, phone)
+    profile = None
+    if previous:
+        profile = {"name": previous.name, "gender": previous.gender,
+                   "has_experience": previous.has_experience, "can_reuse_qq": bool(previous.qq)}
+    return JSONResponse({"profile": profile}, headers={"Cache-Control": "no-store"})
+
+
 # 学生报名（新增QQ字段校验）
 @app.post("/api/reg")
 async def student_register(
@@ -1777,20 +1807,14 @@ async def student_register(
     student_id: str = Form(...),
     name: str = Form(...),
     phone: str = Form(...),
-    qq: str = Form(...),  # 新增QQ字段
+    qq: str = Form(""),
+    reuse_qq: bool = Form(False),
     has_experience: bool = Form(...),   # 新增：前端会传 "true"/"false" 或 "1"/"0"，FastAPI 会转 bool
     gender: str = Form(...),
     db: Session = Depends(get_db)
 ):
-    rate_limit(f"reg_{get_client_ip(request)}", max_requests=10, window=60)
-    # 校验学号
-    if not (student_id.isdigit() and len(student_id) == 8):
-        raise HTTPException(400, "学号必须是8位纯数字")
-    # 校验手机号
-    if not (phone.isdigit() and len(phone) == 11):
-        raise HTTPException(400, "手机号必须是11位纯数字")
-    # 校验QQ号
-    if not qq.isdigit():
+    limit_registration("reg", request, student_id, phone)
+    if not (reuse_qq and not qq) and not (qq.isascii() and qq.isdigit()):
         raise HTTPException(400, "QQ号必须是纯数字")
     # 校验性别
     if gender not in ("男", "女"):
@@ -1798,26 +1822,32 @@ async def student_register(
 
     ip = get_client_ip(request)
     
-    db.execute(text("BEGIN IMMEDIATE"))
-    # 加行锁查询招募记录
-    recruit = db.query(Recruitment).filter(Recruitment.id == recruitment_id).with_for_update().first()
-    if not recruit:
-        raise HTTPException(400, "该招募不存在")
-
-    now = now_beijing()
-
-    # 三种关闭判断
-    if not recruit.is_active:
-        raise HTTPException(400, "该招募已手动关闭")
-    if recruit.end_time and now > recruit.end_time:
-        recruit.is_active = False
-        db.commit()
-        raise HTTPException(400, "报名已截止（时间到期，北京时间）")
-
     is_full = False
     new_registration_id = None
     try:
         with db_lock(db):
+            db.execute(text("BEGIN IMMEDIATE"))
+            recruit = db.query(Recruitment).filter(Recruitment.id == recruitment_id).first()
+            if not recruit:
+                raise HTTPException(400, "该招募不存在")
+
+            now = now_beijing()
+
+            # 三种关闭判断
+            if not recruit.is_active:
+                raise HTTPException(400, "该招募已手动关闭")
+            if recruit.end_time and now > recruit.end_time:
+                recruit.is_active = False
+                db.commit()
+                raise HTTPException(400, "报名已截止（时间到期，北京时间）")
+
+            if reuse_qq and not qq:
+                previous = registration_history(db, student_id, phone)
+                # Older exams expose QQ in registration history, so never copy it into those.
+                if not recruit.new_workflow or not previous or not previous.qq:
+                    raise HTTPException(400, "无法沿用上次的 QQ 号，请手动填写")
+                qq = previous.qq
+
             # SQLite 不支持行级锁，依赖事务内重查 + 唯一索引兜底重复报名
             current_count = db.query(func.count(Registration.id)).filter(Registration.recruitment_id == recruitment_id).scalar()
             if current_count >= recruit.need_num:

@@ -46,32 +46,33 @@
     <div class="content-wrapper">
         <div class="container mt-5 mb-5">
             <div class="tip">
-                学号8位数字，手机号11位数字，QQ号纯数字（用于接收取消报名验证码）
+                输入手机号和学号后，系统会尝试填写上次的报名资料。请核对后提交。
             </div>
 
             <div class="d-flex justify-content-end mb-2"><a href="#myRegForm" class="aur-link">查询报名 ↓</a></div>
             <div data-stack="报名与查询">
             <div data-fold="register" data-title="报名信息" data-icon="quiz">
-            <form id="regForm">
+            <form id="regForm" method="post" action="/api/reg">
                 <div class="mb-3">
                     <label class="form-label">考试项目</label>
                     <select name="recruitment_id" id="examSelect" class="form-select" required></select>
                 </div>
                 <div class="mb-3">
-                    <label class="form-label">学号</label>
-                    <input type="text" name="student_id" class="form-control" required placeholder="8位数字">
+                    <label class="form-label" for="regPhone">手机号</label>
+                    <input id="regPhone" type="tel" name="phone" class="form-control" inputmode="numeric" autocomplete="tel" required pattern="[0-9]{11}" placeholder="11 位手机号">
                 </div>
                 <div class="mb-3">
-                    <label class="form-label">姓名</label>
-                    <input type="text" name="name" class="form-control" required>
+                    <label class="form-label" for="regStudentId">学号</label>
+                    <input id="regStudentId" type="text" name="student_id" class="form-control" inputmode="numeric" required pattern="[0-9]{8}" placeholder="8 位学号">
+                </div>
+                <div id="profileHint" class="small mb-3 text-muted" style="grid-column:1/-1" role="status" hidden></div>
+                <div class="mb-3">
+                    <label class="form-label" for="regName">姓名</label>
+                    <input id="regName" type="text" name="name" class="form-control" required>
                 </div>
                 <div class="mb-3">
-                    <label class="form-label">手机号</label>
-                    <input type="tel" name="phone" class="form-control" required placeholder="11位数字">
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">QQ号</label>
-                    <input type="text" name="qq" class="form-control" required placeholder="纯数字，用于接收验证码">
+                    <label class="form-label" for="regQQ">QQ 号</label>
+                    <input id="regQQ" type="text" name="qq" class="form-control" inputmode="numeric" autocomplete="off" required pattern="[0-9]+" placeholder="纯数字，用于接收验证码">
                 </div>
                 <div class="mb-3">
                     <label class="form-label d-block">性别</label>
@@ -94,6 +95,14 @@
                         <input class="form-check-input" type="radio" id="newStudent" name="has_experience" value="false" checked>
                         <label class="form-check-label" for="newStudent">无</label>
                     </div>
+                </div>
+                <div id="profilePreferences" class="mb-3" style="grid-column:1/-1" hidden>
+                    <label class="form-check-label">
+                        <input id="rememberProfile" type="checkbox" class="form-check-input me-1">
+                        报名成功后在本机记住资料 90 天
+                    </label>
+                    <button id="forgetProfile" type="button" class="btn btn-sm btn-light ms-2" hidden>清除本机资料</button>
+                    <div class="form-text">仅限个人设备。下次输入手机号即可回填，不保存 QQ 号和银行卡信息。</div>
                 </div>
                 <button type="submit" class="btn btn-custom w-100">提交报名</button>
             </form>
@@ -193,6 +202,7 @@
     </footer>
 
     <script src="/static/folds.js?v=12"></script>
+    <script src="/static/profile-fill.js?v=1"></script>
     <script>document.documentElement.classList.remove('folds-pending')</script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script>
@@ -277,18 +287,12 @@
             }
         }
 
-        // 全局变量保存用户已选中的考试ID和表单输入值
-        let selectedExamId = '';
-        let formInputValues = {
-            student_id: '',
-            name: '',
-            phone: '',
-            qq: '',
-            gender: '男',
-            has_experience: 'false'
-        };
+        const regForm = document.getElementById('regForm');
+        const examSelect = document.getElementById('examSelect');
+        // Manual registration remains available if the optional helper fails to load.
+        const profileFill = window.createProfileFill?.(regForm,examSelect);
+        document.getElementById('profilePreferences').hidden = !profileFill;
 
-        // 修复：优化loadExamList，保留用户输入状态
         async function loadExamList() {
             try {
                 const res = await fetch("/api/recruit/list");
@@ -296,7 +300,7 @@
                 const select = document.getElementById("examSelect");
 
                 // 1. 保存当前选中状态（刷新前）
-                const currentSelectedId = select.value || selectedExamId;
+                const currentSelectedId = select.value;
 
                 // 2. 刷新下拉框选项
                 select.innerHTML = "<option value=''>请选择考试</option>";
@@ -304,6 +308,7 @@
                     const opt = document.createElement("option");
                     opt.value = item.id;
                     opt.dataset.examName = item.exam_name;
+                    opt.dataset.reuse = String(item.can_reuse_qq === true);
                     const detail = `剩余 ${item.remaining} / ${item.need_num} 人 · 截止 ${item.end_time}`;
                     if (CSS.supports('appearance: base-select') && CSS.supports('selector(::picker(select))')) {
                         opt.textContent = item.exam_name;
@@ -320,64 +325,20 @@
                     const optionExists = Array.from(select.options).some(opt => opt.value === currentSelectedId);
                     if (optionExists) {
                         select.value = currentSelectedId;
-                        selectedExamId = currentSelectedId;
+
                     } else {
                         // 考试已被删除/关闭，提示用户
-                        selectedExamId = '';
+
                         showToast("你选中的考试项目已失效，请重新选择", 'warning');
                     }
                 }
 
-                // 4. 恢复表单输入值
-                document.querySelector('input[name="student_id"]').value = formInputValues.student_id;
-                document.querySelector('input[name="name"]').value = formInputValues.name;
-                document.querySelector('input[name="phone"]').value = formInputValues.phone;
-                document.querySelector('input[name="qq"]').value = formInputValues.qq;
-                const experienceInput = document.querySelector(`input[name="has_experience"][value="${formInputValues.has_experience || 'false'}"]`);
-                const genderInput = document.querySelector(`input[name="gender"][value="${formInputValues.gender || '男'}"]`);
-                if (experienceInput) experienceInput.checked = true;
-                if (genderInput) genderInput.checked = true;
-
+                // Only the options changed. Keep typed and auto-filled fields intact.
+                profileFill?.syncQQ();
             } catch (err) {
                 console.error("加载考试列表失败:", err);
                 showToast("加载考试列表失败，请刷新页面", 'danger');
             }
-        }
-
-        // 修复：监听表单输入，实时保存值
-        function initFormInputListener() {
-            const examSelect = document.getElementById("examSelect");
-            if (examSelect) {
-                examSelect.addEventListener('change', function () {
-                    selectedExamId = this.value;
-                });
-            } else {
-                console.warn("未找到 #examSelect");
-            }
-
-            const studentIdInput = document.querySelector('input[name="student_id"]');
-            if (studentIdInput) studentIdInput.addEventListener('input', e => formInputValues.student_id = e.target.value);
-
-            const nameInput = document.querySelector('input[name="name"]');
-            if (nameInput) nameInput.addEventListener('input', e => formInputValues.name = e.target.value);
-
-            const phoneInput = document.querySelector('input[name="phone"]');
-            if (phoneInput) phoneInput.addEventListener('input', e => formInputValues.phone = e.target.value);
-
-            const qqInput = document.querySelector('input[name="qq"]');
-            if (qqInput) qqInput.addEventListener('input', e => formInputValues.qq = e.target.value);
-
-            document.querySelectorAll('input[name="has_experience"]').forEach(radio => {
-                radio.addEventListener('change', function () {
-                    formInputValues.has_experience = this.value;
-                });
-            });
-
-            document.querySelectorAll('input[name="gender"]').forEach(radio => {
-                radio.addEventListener('change', function () {
-                    formInputValues.gender = this.value;
-                });
-            });
         }
 
         function openPayment(regId, studentId, phone, qq = '') {
@@ -447,13 +408,15 @@
         document.getElementById("regForm").addEventListener("submit", async (e) => {
             e.preventDefault();
 
-            const btn = e.target.querySelector("button");
+            const btn = e.target.querySelector('button[type="submit"]');
             btn.disabled = true;
             btn.textContent = "提交中...";
 
             const formData = new FormData(e.target);
             const qq = formData.get('qq');
-            if (!/^\d+$/.test(qq)) {
+            const remember = document.getElementById('rememberProfile').checked;
+            if (!qq && profileFill?.canReuse()) formData.set('reuse_qq','true');
+            else if (!/^\d+$/.test(qq)) {
                 showToast("QQ号必须是纯数字！", 'warning');
                 btn.disabled = false;
                 btn.textContent = "提交报名";
@@ -495,17 +458,8 @@
                         document.getElementById('paymentAfterReg').hidden = true;
                     }
 
-                    // 报名成功后清空保存的状态
-                    selectedExamId = '';
-                    formInputValues = {
-                        student_id: '',
-                        name: '',
-                        phone: '',
-                        qq: '',
-                        gender: '男',
-                        has_experience: 'false'
-                    };
-                    e.target.reset(); // 清空表单
+                    profileFill?.success(formData,remember);
+                    e.target.reset();
                     loadExamList();
                 } else {
                     const errData = await res.json();
@@ -807,7 +761,6 @@
 
         // 初始化
         window.addEventListener('DOMContentLoaded', () => {
-            initFormInputListener();
             loadExamList();
             setInterval(loadExamList, 30000);
         });

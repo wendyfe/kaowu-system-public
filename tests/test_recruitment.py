@@ -183,3 +183,36 @@ with m.SessionLocal() as db:
     assert len(phones) == 62 and '13000000000' not in phones and '13000000002' not in phones
     assert ok(c.get(contacts+'learning'))['phones'] == ['13000000001']
     assert ok(c.post(contacts+'not_started',data={'q':'学员64'}))['phones'] == ['13000000063']
+
+    # Reuse the latest matching registration without returning QQ or payment fields.
+    with m.SessionLocal() as db:
+        db.add_all([m.Recruitment(id=3, exam_name='回填', need_num=90, new_workflow=True),
+                    m.Recruitment(id=4, exam_name='旧流程', need_num=90, new_workflow=False)])
+        db.commit()
+    identity = dict(phone='13000000001',student_id='00000001')
+    lookup = '/api/reg/profile'
+    assert c.post(lookup,data={'phone':identity['phone']}).status_code == 422
+    assert c.post(lookup,data={**identity,'phone':'12'}).status_code == 400
+    assert ok(c.post(lookup,data={**identity,'student_id':'11111111'})) == {'profile':None}
+    response = c.post(lookup,data=identity)
+    assert response.headers['cache-control']=='no-store'
+    assert ok(response)['profile'] == dict(name='学员1',gender='男',has_experience=False,can_reuse_qq=True)
+    fields = dict(**identity,name='新姓名',gender='女',has_experience='true',reuse_qq='true')
+    assert c.post('/api/reg',data=dict(**fields,recruitment_id=4)).status_code == 400
+    assert c.post('/api/reg',data={**fields,'phone':'13000000888','recruitment_id':3}).status_code == 400
+    result = ok(c.post('/api/reg',data=dict(**fields,recruitment_id=3)))
+    assert 'qq' not in result
+    with m.SessionLocal() as db:
+        reg = db.get(m.Registration,result['reg_id'])
+        assert reg.qq=='10000' and not reg.bank_account
+    assert ok(c.post(lookup,data=identity))['profile']['name']=='新姓名'
+    assert c.post('/api/reg',data=dict(**fields,recruitment_id=3)).status_code == 400
+    for i in range(50):
+        who = dict(student_id=f'9{i:07}',phone=f'139{i:08}')
+        assert ok(c.post(lookup,data=who)) == {'profile':None}
+        ok(c.post('/api/reg',data=dict(**who,name='校园网测试',qq='11111',gender='女',
+                                       has_experience='false',recruitment_id=3)))
+    assert c.post(lookup,data=who).is_success
+    for _ in range(8):
+        assert c.post(lookup,data=who).is_success
+    assert c.post(lookup,data=who).status_code == 429
