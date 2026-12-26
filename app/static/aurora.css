@@ -76,6 +76,8 @@ body > footer { background:none; color:#484067; font-size:13px; padding:24px 54p
 .page-admin_login .main-content { padding-top:0; align-items:flex-start }
 .page-admin_login .aur-hero { padding-bottom:40px }
 .page-student .tip { border-radius:18px; padding:14px; color:#443778 }
+#examSelect[aria-invalid="true"] { border-color:#b92752; box-shadow:0 0 0 3px #bd27521a }
+#examError { color:#a31842 }
 #regForm,#myRegForm { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px }
 #regForm > :first-child,#regForm > button,#myRegForm > button { grid-column:1/-1 }
 #myRegForm { scroll-margin-top:6rem }

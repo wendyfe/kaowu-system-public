@@ -7,7 +7,7 @@
     <title>考务工作人员报名 - 考务报名管理系统</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="/static/style.css?v=3" rel="stylesheet">
-    <link rel="stylesheet" href="/static/aurora.css?v=13">
+    <link rel="stylesheet" href="/static/aurora.css?v=14">
     <link rel="preload" as="script" href="/static/folds.js?v=12">
     <link rel="stylesheet" href="/static/folds.css?v=12">
     <script defer src="/static/aurora.js?v=12"></script>
@@ -54,8 +54,9 @@
             <div data-fold="register" data-title="报名信息" data-icon="quiz">
             <form id="regForm" method="post" action="/api/reg">
                 <div class="mb-3">
-                    <label class="form-label">考试项目</label>
-                    <select name="recruitment_id" id="examSelect" class="form-select" required></select>
+                    <label class="form-label" for="examSelect">考试项目</label>
+                    <select name="recruitment_id" id="examSelect" class="form-select" aria-describedby="examError" required></select>
+                    <div id="examError" class="mt-2 small fw-semibold" role="alert" hidden></div>
                 </div>
                 <div class="mb-3">
                     <label class="form-label" for="regPhone">手机号</label>
@@ -297,11 +298,39 @@
         // Manual registration remains available if the optional helper fails to load.
         const profileFill = window.createProfileFill?.(regForm);
 
+        const examField = document.getElementById('examSelect');
+        const examError = document.getElementById('examError');
+        let examStatus = '考试项目正在加载，请稍候';
+
+        function setExamError(message = '') {
+            examError.textContent = message;
+            examError.hidden = !message;
+            if (message) examField.setAttribute('aria-invalid', 'true');
+            else examField.removeAttribute('aria-invalid');
+        }
+
+        // Native validation runs before submit. Keep the first missing field in view.
+        regForm.addEventListener('invalid', event => {
+            if (examField.value) return;
+            event.preventDefault();
+            if (event.target !== examField) return;
+            setExamError(examStatus);
+            examField.focus({preventScroll:true});
+            examField.scrollIntoView({block:'center', behavior:'instant'});
+        }, true);
+        examField.addEventListener('change', () => {
+            setExamError(examField.value ? '' : examStatus);
+        });
+        regForm.addEventListener('reset', () => setExamError());
+
         async function loadExamList() {
             try {
                 const res = await fetch("/api/recruit/list");
+                if (!res.ok) throw new Error('考试列表请求失败');
                 const list = await res.json();
-                const select = document.getElementById("examSelect");
+                const select = examField;
+                examStatus = list.length ? '请先选择考试项目' : '暂无可报名的考试项目，请稍后再试';
+                if (!examError.hidden) setExamError(examStatus);
 
                 // 1. 保存当前选中状态（刷新前）
                 const currentSelectedId = select.value;
@@ -332,12 +361,17 @@
                     } else {
                         // 考试已被删除/关闭，提示用户
 
+                        setExamError(list.length ? '原考试项目已失效，请重新选择' : examStatus);
                         showToast("你选中的考试项目已失效，请重新选择", 'warning');
                     }
                 }
 
                 // Only the options changed. Keep typed and auto-filled fields intact.
             } catch (err) {
+                if (examField.options.length <= 1) {
+                    examStatus = '考试项目加载失败，请刷新页面重试';
+                    setExamError(examStatus);
+                }
                 console.error("加载考试列表失败:", err);
                 showToast("加载考试列表失败，请刷新页面", 'danger');
             }

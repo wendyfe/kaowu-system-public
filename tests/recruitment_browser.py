@@ -368,7 +368,13 @@ def check_profile_fill(page, origin):
         dict(id=90,exam_name='回填测试',remaining=10,need_num=20,can_reuse_qq=True,end_time='不限时')]))
     page.route('**/api/reg',lambda r:r.fulfill(json=dict(reg_id=90,training_required=False,msg='测试成功')))
     page.goto(origin+'/student')
+    page.locator('#examSelect option[value="90"]').wait_for(state='attached')
+    submit_button = page.locator('#regForm [type=submit]')
+    submit_button.click()
+    assert page.locator('#examError').is_visible()
+    assert page.evaluate("document.activeElement.id") == 'examSelect'
     page.select_option('#examSelect','90')
+    assert not page.locator('#examError').is_visible()
     page.fill('#regPhone','13000000002')
     page.get_by_text('已填入上次报名资料',exact=False).wait_for()
     assert page.locator('#regStudentId').is_editable()
@@ -395,6 +401,18 @@ def check_profile_fill(page, origin):
     assert highlighted() == ['newStudent']
     page.evaluate('loadExamList()')
     assert page.locator('#regForm').evaluate('f=>f.checkValidity()')
+    page.set_viewport_size({'width':390,'height':700})
+    page.select_option('#examSelect','')
+    submit_button.click()
+    assert page.locator('#examError').inner_text() == '请先选择考试项目'
+    assert page.locator('#examSelect').get_attribute('aria-invalid') == 'true'
+    assert page.evaluate("document.activeElement.id") == 'examSelect'
+    assert page.locator('#examError').evaluate('el=>el.getBoundingClientRect().bottom <= innerHeight')
+    page.select_option('#examSelect','90')
+    assert not page.locator('#examError').is_visible()
+    assert page.input_value('#regPhone') == '13000000002'
+    assert page.is_checked('#newStudent')
+    page.set_viewport_size({'width':1430,'height':900})
     with page.expect_request('**/api/reg') as submit:
         page.locator('#regForm [type=submit]').click()
     assert b'00000002' in submit.value.post_data_buffer and b'01234567' in submit.value.post_data_buffer
