@@ -149,7 +149,7 @@ def smoke(client):
             'cards=>cards.length===5 && new Set(cards.map(c=>c.offsetHeight)).size===1')
         assert page.locator('#trainingTable .ui-meter').first.evaluate('''line=>{
             const [bar,label]=[...line.children].map(el=>el.getBoundingClientRect());
-            return bar.right <= label.left && bar.top >= label.top && bar.bottom <= label.bottom;
+            return bar.top > label.bottom && bar.left === label.left;
         }''')
         toggle = page.locator('#trainingTable tbody button').first
         toggle.click()
@@ -548,12 +548,17 @@ def check_progress_meters(page, origin):
             const fill = track.firstElementChild;
             const t = track.getBoundingClientRect(), n = number.getBoundingClientRect();
             const pct = Number(meter.getAttribute('aria-valuenow'));
-            if (t.width < 20 || t.height !== 8 || t.right > n.left ||
-                Math.abs(t.top+t.height/2 - n.top-n.height/2) > 1 ||
+            const compact = !!meter.closest('.meter-cell');
+            const aligned = compact
+                ? t.width === 88 && t.height === 4 && t.left === n.left && t.top > n.bottom &&
+                  n.right <= meter.parentElement.getBoundingClientRect().right
+                : t.width >= 20 && t.height === 8 && t.right <= n.left &&
+                  Math.abs(t.top+t.height/2 - n.top-n.height/2) <= 1;
+            if (!aligned ||
                 Math.abs(fill.getBoundingClientRect().width - t.width*pct/100) > 1)
                 throw Error('进度条宽高、数值或对齐异常 '+JSON.stringify({pct,t,n,fill:fill.getBoundingClientRect(),width:innerWidth}));
             return [getComputedStyle(track).borderRadius, getComputedStyle(track).backgroundColor,
-                    getComputedStyle(fill).backgroundImage, getComputedStyle(number).color,
+                    getComputedStyle(fill).background, getComputedStyle(number).color,
                     getComputedStyle(number).fontSize, getComputedStyle(number).fontWeight];
         }""")
 
@@ -570,7 +575,10 @@ def check_progress_meters(page, origin):
             if n == 16:
                 assert style == expected[100]
             expected[pct] = style
-        assert expected[0] == expected[40] != expected[100]
+        assert expected[0] == expected[40] == expected[100]
+        page.evaluate("""renderRecruitList([{...window.latestRecruitList[0],
+            registered:1234, need_num:2000}])""")
+        assert metrics('#recruitTable', '1234 / 2000', 61.7) == expected[0]
         page.evaluate("""renderRecruitList([{...window.latestRecruitList[0],
             registered:0, need_num:0}])""")
         assert metrics('#recruitTable', '0 / 0', 0) == expected[0]
@@ -598,7 +606,8 @@ def check_progress_meters(page, origin):
         for pct in [40,100]:
             page.evaluate("""pct => setProgress({duration_seconds:100, max_watched_seconds:pct,
                 is_completed:pct===100})""", pct)
-            assert metrics('#learningProgress', f'{pct}%',pct) == expected[pct]
+            metrics('#learningProgress', f'{pct}%',pct)
+            assert page.locator('#learningProgress .ui-meter').evaluate("el => el.classList.contains('is-complete')") == (pct == 100)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 

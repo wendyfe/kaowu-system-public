@@ -126,7 +126,15 @@ video { border-radius:18px!important; background:#14132c; box-shadow:0 12px 28px
     background:linear-gradient(90deg,currentColor,var(--meter-end));
 }
 .ui-meter strong { min-width:5ch; text-align:right; white-space:nowrap; font-weight:700 }
-@media(min-width:992px) { .meter-cell { min-width:160px; width:21% } }
+/* List cells keep the count prominent and the track compact. */
+.meter-cell .ui-meter {
+    flex:0 0 auto; flex-direction:column-reverse; align-items:flex-start; gap:5px;
+    color:var(--ink);
+}
+.meter-cell .ui-meter strong { min-width:0; text-align:left; font-weight:500 }
+.meter-cell .ui-meter-track { flex:none; width:88px; height:4px }
+.meter-cell .ui-meter-track > span { background:#5936d8 }
+@media(min-width:992px) { .meter-cell { width:128px } }
 .ui-pager {
     display:flex; justify-content:center; align-items:center; gap:clamp(6px,2vw,16px);
     margin-block:12px; text-align:center; color:var(--muted); font-size:14px;
